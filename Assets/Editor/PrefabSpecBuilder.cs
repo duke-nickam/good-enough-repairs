@@ -33,7 +33,8 @@
  *   A spec counts as changed when its prefab was made new, the in-place patch
  *   changed the prefab (a property, an object added or removed, a link), a sprite
  *   file or its import settings were made or fixed, or the scene changed (an
- *   instance added, removed, moved or scaled, or a StationView link set).
+ *   instance added, removed, moved or scaled, a Station instance added, or a
+ *   StationView link set).
  *   A spec with a screenshot is photographed when it changed, when no earlier
  *   shot of it exists in the temp folder ger_shots (outside the project), or when
  *   a game data file (balance.json or a file in content/) is newer than the
@@ -58,7 +59,8 @@
  *   - A prefab is saved only when the patch really changed it (the content is
  *     compared before and after the patch).
  *   - The scene is saved only when an instance was added, removed, moved or
- *     scaled, or a StationView link, the camera or the event system changed.
+ *     scaled, a Station instance was added, or a StationView link, the camera or
+ *     the event system changed.
  *   - A sprite is re-imported only when an import setting differs.
  *   When a screenshot is taken, it shows sample data in the open scene and
  *   then loads the scene again from disk without saving.
@@ -303,17 +305,24 @@
  *
  * ANCHORS: PLACE A SHIP AT A NAMED OBJECT (scene.bays[].anchor)
  *   { "bay": 1, "anchor": "Bay1" } places the ship at the object named Bay1
- *   inside the Station instance (the StationView object) in the scene. The anchor
- *   marks the center of the ship. The instance gets the anchor's world scale, and
- *   is centered on the anchor's world position the way ShipView.CenterOn centers a
- *   ship (the center of the body and bars). An anchor wins over a rectangle.
- *   - The anchor is looked up before anything is changed. A missing anchor (or a
- *     scene with no Station) stops the build with an error that names the spec, the
- *     bay and the anchor, and nothing is saved: not the prefab, not the scene.
- *   - The builder only reads the Station instance, its anchors and its Station
- *     prefab. It never adds, moves or changes them, and it does not set the
- *     bay1View to bay3View fields of StationView for anchor bays: someone else
- *     links the ships to the Station.
+ *   inside the Station instance in the scene. The anchor marks the center of the
+ *   ship. The instance gets the anchor's world scale, and is centered on the
+ *   anchor's world position the way ShipView.CenterOn centers a ship (the center
+ *   of the body and bars). An anchor wins over a rectangle.
+ *   - The Station instance is the instance of Assets/Prefabs/World/Station.prefab
+ *     in the scene, found by its source prefab wherever it sits. If the scene has
+ *     none, the builder adds one as a child of the StationView object, with the
+ *     prefab's own values. With more than one, the first is used and a warning is
+ *     logged. The builder never removes, moves or overrides a Station instance,
+ *     and never builds, edits or saves Station.prefab. A second build finds the
+ *     instance and adds no other.
+ *   - The anchor is looked up before anything is changed (in the instance, or in
+ *     the Station.prefab asset when no instance exists yet; read only). A missing
+ *     anchor (or a scene with no StationView and no Station instance) stops the
+ *     build with an error that names the spec, the bay and the anchor, and
+ *     nothing is saved: not the prefab, not the scene.
+ *   - The builder does not set the bay1View to bay3View fields of StationView for
+ *     anchor bays: someone else links the ships to the Station.
  *   - Moving an anchor and building again moves only that ship. A build with no
  *     change leaves the scene file as it is, so there is no Git diff.
  *
@@ -635,6 +644,9 @@ namespace GoodEnoughRepairs.EditorTools
         private const float DefaultTextSize = 0.3f;
         private const float NearLimit = 0.0001f;
 
+        /// <summary>The prefab whose scene instance holds the bay anchors.</summary>
+        public const string StationPrefabPath = "Assets/Prefabs/World/Station.prefab";
+
         // TextMesh: line height in world units is about fontSize * characterSize * 0.1.
         private const int TextFontSize = 64;
         private const float TextSizeDivisor = 6.4f;
@@ -845,27 +857,113 @@ namespace GoodEnoughRepairs.EditorTools
             return result;
         }
 
-        // Looks up the anchors in the open scene. Reads only.
-        private static Dictionary<int, Transform> LoadAnchors(SpecScene sc, string specPath)
+        /// <summary>
+        /// Finds the instance of a prefab in the open scene by its source prefab,
+        /// wherever it sits in the hierarchy (hidden objects too). With more than
+        /// one, the first by instance id is returned and count says how many there
+        /// are. Returns null when there is none. Reads only.
+        /// </summary>
+        public static GameObject FindPrefabInstance(string prefabPath, out int count)
         {
-            if (!AnyAnchor(sc)) return new Dictionary<int, Transform>();
-            StationView station = UnityEngine.Object.FindFirstObjectByType<StationView>(FindObjectsInactive.Include);
-            if (station == null)
+            count = 0;
+            GameObject first = null;
+            GameObject[] all = UnityEngine.Object.FindObjectsByType<GameObject>(
+                FindObjectsInactive.Include, FindObjectsSortMode.InstanceID);
+            for (int i = 0; i < all.Length; i++)
             {
-                throw Fail(specPath, "the scene " + sc.path + " has no Station instance to find the anchors in. " +
-                    "Nothing was changed.");
+                GameObject g = all[i];
+                if (g == null) continue;
+                if (!PrefabUtility.IsAnyPrefabInstanceRoot(g)) continue;
+                if (PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(g) != prefabPath) continue;
+                count++;
+                if (first == null) first = g;
             }
-            return ResolveAnchors(station.transform, sc.bays, specPath);
+            return first;
+        }
+
+        /// <summary>
+        /// Gives the Station.prefab instance of the open scene. An existing one is
+        /// returned untouched (added is false). When there is none, one is added as
+        /// a child of the given parent (the StationView object) with the prefab's
+        /// own values (added is true). Never touches the prefab asset.
+        /// </summary>
+        public static GameObject EnsureStationInstance(Transform parent, out bool added)
+        {
+            added = false;
+            int count;
+            GameObject existing = FindPrefabInstance(StationPrefabPath, out count);
+            if (existing != null)
+            {
+                if (count > 1)
+                {
+                    Debug.LogWarning("[Builder] The scene has " + count + " instances of " + StationPrefabPath +
+                        ". Using the first one. Nothing was removed.");
+                }
+                return existing;
+            }
+            if (parent == null) throw Fail(StationPrefabPath, "there is no StationView object to add the Station under");
+
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(StationPrefabPath);
+            if (prefab == null) throw Fail(StationPrefabPath, "the Station prefab could not be loaded");
+            GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+            added = true;
+            return instance;
+        }
+
+        // Looks up the anchors in the open scene. Adds the Station instance under
+        // StationView when the scene has none (added tells it).
+        private static Dictionary<int, Transform> LoadAnchors(SpecScene sc, string specPath, out bool added)
+        {
+            added = false;
+            if (!AnyAnchor(sc)) return new Dictionary<int, Transform>();
+
+            int count;
+            GameObject instance = FindPrefabInstance(StationPrefabPath, out count);
+            if (instance == null)
+            {
+                StationView station = UnityEngine.Object.FindFirstObjectByType<StationView>(FindObjectsInactive.Include);
+                if (station == null)
+                {
+                    throw Fail(specPath, "the scene " + sc.path + " has no StationView object to add the Station " +
+                        "instance under. Nothing was changed.");
+                }
+                instance = EnsureStationInstance(station.transform, out added);
+            }
+            else if (count > 1)
+            {
+                Debug.LogWarning("[Builder] The scene has " + count + " instances of " + StationPrefabPath +
+                    ". Using the first one. Nothing was removed.");
+            }
+            return ResolveAnchors(instance.transform, sc.bays, specPath);
         }
 
         // Opens the scene (reading only) and checks the anchors, before any write.
+        // With no Station instance yet, the anchors are checked in the Station
+        // prefab asset, which is only read.
         private static void CheckSceneAnchors(PrefabSpec spec, string specPath)
         {
             SpecScene sc = spec.scene;
             if (sc == null || string.IsNullOrEmpty(sc.path) || !AnyAnchor(sc)) return;
             if (!File.Exists(sc.path)) throw Fail(specPath, "scene not found: " + sc.path);
             EditorSceneManager.OpenScene(sc.path, OpenSceneMode.Single);
-            LoadAnchors(sc, specPath);
+
+            int count;
+            GameObject instance = FindPrefabInstance(StationPrefabPath, out count);
+            if (instance != null)
+            {
+                ResolveAnchors(instance.transform, sc.bays, specPath);
+                return;
+            }
+
+            StationView station = UnityEngine.Object.FindFirstObjectByType<StationView>(FindObjectsInactive.Include);
+            if (station == null)
+            {
+                throw Fail(specPath, "the scene " + sc.path + " has no StationView object to add the Station " +
+                    "instance under. Nothing was changed.");
+            }
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(StationPrefabPath);
+            if (prefab == null) throw Fail(specPath, "the Station prefab could not be loaded: " + StationPrefabPath);
+            ResolveAnchors(prefab.transform, sc.bays, specPath);
         }
 
         private static bool Near(Vector3 a, Vector3 b)
@@ -2018,7 +2116,10 @@ namespace GoodEnoughRepairs.EditorTools
             bool sceneChanged = false;
 
             // Anchors are read first: a missing one stops the build before any change.
-            Dictionary<int, Transform> anchors = LoadAnchors(sc, specPath);
+            // A missing Station instance is added under StationView (a scene change).
+            bool stationAdded;
+            Dictionary<int, Transform> anchors = LoadAnchors(sc, specPath, out stationAdded);
+            if (stationAdded) sceneChanged = true;
 
             Camera cam = Camera.main;
             if (cam == null) cam = UnityEngine.Object.FindFirstObjectByType<Camera>();

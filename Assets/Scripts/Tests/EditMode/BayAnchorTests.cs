@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 using GoodEnoughRepairs.EditorTools;
 
@@ -13,6 +15,7 @@ namespace GoodEnoughRepairs.Tests
         private GameObject nested;
         private GameObject ship1;
         private GameObject ship2;
+        private readonly List<GameObject> extra = new List<GameObject>();
 
         [SetUp]
         public void SetUp()
@@ -41,6 +44,11 @@ namespace GoodEnoughRepairs.Tests
             UnityEngine.Object.DestroyImmediate(station);
             UnityEngine.Object.DestroyImmediate(ship1);
             UnityEngine.Object.DestroyImmediate(ship2);
+            for (int i = 0; i < extra.Count; i++)
+            {
+                if (extra[i] != null) UnityEngine.Object.DestroyImmediate(extra[i]);
+            }
+            extra.Clear();
         }
 
         private static SpecBay Bay(int number, string anchor)
@@ -49,6 +57,24 @@ namespace GoodEnoughRepairs.Tests
             b.bay = number;
             b.anchor = anchor;
             return b;
+        }
+
+        private GameObject InstantiateStationPrefab(Transform parent)
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabSpecBuilder.StationPrefabPath);
+            Assert.IsNotNull(prefab, "Station.prefab must exist");
+            GameObject inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+            if (parent != null) inst.transform.SetParent(parent, false);
+            extra.Add(inst);
+            return inst;
+        }
+
+        // Stands in for the object that holds StationView in Main.unity.
+        private GameObject NewParentObject()
+        {
+            GameObject go = new GameObject("TestStationViewObject");
+            extra.Add(go);
+            return go;
         }
 
         [Test]
@@ -171,6 +197,127 @@ namespace GoodEnoughRepairs.Tests
             Assert.IsFalse(PrefabSpecBuilder.AnyAnchor(sc));
             sc.bays = new[] { Bay(1, ""), Bay(2, "Bay2") };
             Assert.IsTrue(PrefabSpecBuilder.AnyAnchor(sc));
+        }
+
+        // ---- the Station.prefab instance
+
+        [Test]
+        public void FindPrefabInstance_FindsTheInstanceBySourcePrefab_AlsoNested()
+        {
+            int before;
+            Assume.That(PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out before),
+                Is.Null);
+
+            GameObject parent = new GameObject("SomeParent");
+            extra.Add(parent);
+            GameObject inst = InstantiateStationPrefab(parent.transform);
+            inst.name = "RenamedStation";
+
+            int count;
+            GameObject found = PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out count);
+
+            Assert.AreSame(inst, found);
+            Assert.AreEqual(1, count);
+            Assert.IsNotNull(PrefabSpecBuilder.FindAnchor(found.transform, "Bay1"));
+            Assert.IsNotNull(PrefabSpecBuilder.FindAnchor(found.transform, "Bay2"));
+            Assert.IsNotNull(PrefabSpecBuilder.FindAnchor(found.transform, "Bay3"));
+        }
+
+        [Test]
+        public void FindPrefabInstance_IgnoresAPlainObjectNamedStation()
+        {
+            GameObject plain = new GameObject("Station");
+            extra.Add(plain);
+
+            int count;
+            GameObject found = PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out count);
+
+            Assert.AreNotSame(plain, found);
+        }
+
+        [Test]
+        public void EnsureStationInstance_ReturnsAnExistingInstanceAndAddsNothing()
+        {
+            int before;
+            Assume.That(PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out before),
+                Is.Null);
+
+            GameObject view = NewParentObject();
+            GameObject inst = InstantiateStationPrefab(null);
+            inst.transform.position = new Vector3(3f, 4f, 0f);
+
+            bool added;
+            GameObject result = PrefabSpecBuilder.EnsureStationInstance(view.transform, out added);
+
+            Assert.IsFalse(added);
+            Assert.AreSame(inst, result);
+            Assert.AreEqual(0, view.transform.childCount);
+            Assert.AreEqual(new Vector3(3f, 4f, 0f), inst.transform.position);
+        }
+
+        [Test]
+        public void EnsureStationInstance_AddsOneUnderStationViewWhenMissing_AndNotTwice()
+        {
+            int before;
+            Assume.That(PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out before),
+                Is.Null);
+
+            GameObject view = NewParentObject();
+
+            bool added;
+            GameObject first = PrefabSpecBuilder.EnsureStationInstance(view.transform, out added);
+
+            Assert.IsTrue(added);
+            Assert.IsNotNull(first);
+            Assert.AreSame(view.transform, first.transform.parent);
+            Assert.AreEqual(1, view.transform.childCount);
+            Assert.AreEqual(PrefabSpecBuilder.StationPrefabPath,
+                PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(first));
+            Assert.IsNotNull(PrefabSpecBuilder.FindAnchor(first.transform, "Bay1"));
+            Assert.IsNotNull(PrefabSpecBuilder.FindAnchor(first.transform, "Bay2"));
+            Assert.IsNotNull(PrefabSpecBuilder.FindAnchor(first.transform, "Bay3"));
+
+            bool addedAgain;
+            GameObject second = PrefabSpecBuilder.EnsureStationInstance(view.transform, out addedAgain);
+
+            Assert.IsFalse(addedAgain);
+            Assert.AreSame(first, second);
+            Assert.AreEqual(1, view.transform.childCount);
+            int count;
+            PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out count);
+            Assert.AreEqual(1, count);
+        }
+
+        [Test]
+        public void EnsureStationInstance_DoesNotChangeTheStationPrefabAsset()
+        {
+            int before;
+            Assume.That(PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out before),
+                Is.Null);
+
+            GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabSpecBuilder.StationPrefabPath);
+            int childrenBefore = asset.transform.childCount;
+            Vector3 bay1Before = PrefabSpecBuilder.FindAnchor(asset.transform, "Bay1").localPosition;
+
+            GameObject view = NewParentObject();
+            bool added;
+            PrefabSpecBuilder.EnsureStationInstance(view.transform, out added);
+
+            Assert.AreEqual(childrenBefore, asset.transform.childCount);
+            Assert.AreEqual(bay1Before, PrefabSpecBuilder.FindAnchor(asset.transform, "Bay1").localPosition);
+            Assert.IsFalse(EditorUtility.IsDirty(asset));
+        }
+
+        [Test]
+        public void EnsureStationInstance_NoParent_AndNoInstance_Throws()
+        {
+            int before;
+            Assume.That(PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out before),
+                Is.Null);
+
+            bool added;
+            Assert.Throws<InvalidOperationException>(
+                () => PrefabSpecBuilder.EnsureStationInstance(null, out added));
         }
     }
 }
