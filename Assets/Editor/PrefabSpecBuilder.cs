@@ -276,16 +276,19 @@
  *   The copy of the balance is only used for the sample. Nothing is saved.
  *
  * BAYS: ONE SHIP VIEW IN EACH OF THE THREE BAYS (scene.bays)
- *   "bays" is an array with one entry per bay the spec places. It needs refWidth,
- *   refHeight and contentHeight (and may use offsetY) in the scene block. Each
- *   entry:
+ *   "bays" is an array with one entry per bay the spec places. Each entry:
  *       bay            bay number, 1 to 3 (required, each number once)
+ *       anchor         optional. Name of an anchor object (for example "Bay1")
+ *                      inside the Station instance in the scene. See ANCHORS below.
  *       rectX, rectY, rectW, rectH   the bay's rectangle in reference pixels, top
- *                      left is 0,0 (rectW and rectH more than 0). Same placement
- *                      rule as option A: scaled to contentHeight, content center on
- *                      the rectangle's center.
- *       stationField   optional. StationView field to connect. Empty means
- *                      "bay1View", "bay2View" or "bay3View" from the bay number.
+ *                      left is 0,0 (rectW and rectH more than 0, needed when there
+ *                      is no anchor). Same placement rule as option A: scaled to
+ *                      contentHeight, content center on the rectangle's center.
+ *                      A bay with rectangle bays needs refWidth, refHeight and
+ *                      contentHeight (and may use offsetY) in the scene block.
+ *       stationField   optional, rectangle bays only. StationView field to connect.
+ *                      Empty means "bay1View", "bay2View" or "bay3View" from the
+ *                      bay number. Anchor bays are never connected.
  *   Instance names in the scene: "<root name>_Bay1", "_Bay2", "_Bay3". Running the
  *   spec again updates them in place. A bay that is no longer listed has its
  *   instance removed. The measure tool reads the same entries and fails a
@@ -297,6 +300,22 @@
  *         { "bay": 1, "rectX": 20,  "rectY": 20, "rectW": 260, "rectH": 150 },
  *         { "bay": 2, "rectX": 296, "rectY": 20, "rectW": 260, "rectH": 150 },
  *         { "bay": 3, "rectX": 572, "rectY": 20, "rectW": 260, "rectH": 150 } ] }
+ *
+ * ANCHORS: PLACE A SHIP AT A NAMED OBJECT (scene.bays[].anchor)
+ *   { "bay": 1, "anchor": "Bay1" } places the ship at the object named Bay1
+ *   inside the Station instance (the StationView object) in the scene. The anchor
+ *   marks the center of the ship. The instance gets the anchor's world scale, and
+ *   is centered on the anchor's world position the way ShipView.CenterOn centers a
+ *   ship (the center of the body and bars). An anchor wins over a rectangle.
+ *   - The anchor is looked up before anything is changed. A missing anchor (or a
+ *     scene with no Station) stops the build with an error that names the spec, the
+ *     bay and the anchor, and nothing is saved: not the prefab, not the scene.
+ *   - The builder only reads the Station instance, its anchors and its Station
+ *     prefab. It never adds, moves or changes them, and it does not set the
+ *     bay1View to bay3View fields of StationView for anchor bays: someone else
+ *     links the ships to the Station.
+ *   - Moving an anchor and building again moves only that ship. A build with no
+ *     change leaves the scene file as it is, so there is no Git diff.
  *
  * DRAG HANDLES ON A SHIP (ShipView)
  *   ShipView.slotAreas is an array of five SpriteRenderers, in part order (engine,
@@ -534,6 +553,7 @@ namespace GoodEnoughRepairs.EditorTools
     {
         public int bay;
         public string stationField;
+        public string anchor;
         public float rectX;
         public float rectY;
         public float rectW;
@@ -613,6 +633,7 @@ namespace GoodEnoughRepairs.EditorTools
         private const string BaySuffix = "_Bay";
         private const string ShotFolder = "ger_shots";
         private const float DefaultTextSize = 0.3f;
+        private const float NearLimit = 0.0001f;
 
         // TextMesh: line height in world units is about fontSize * characterSize * 0.1.
         private const int TextFontSize = 64;
@@ -722,6 +743,10 @@ namespace GoodEnoughRepairs.EditorTools
             if (spec == null) throw Fail(specPath, "the file could not be read as a spec");
             Validate(spec, specPath);
 
+            // Anchors are checked before anything is written: a missing anchor
+            // must leave the project as it is.
+            CheckSceneAnchors(spec, specPath);
+
             bool changed = false;
             Dictionary<string, Sprite> sprites = MakeSprites(spec, specPath, ref changed);
 
@@ -760,6 +785,120 @@ namespace GoodEnoughRepairs.EditorTools
         private static InvalidOperationException Fail(string specPath, string message)
         {
             return new InvalidOperationException("Spec error in " + specPath + ": " + message);
+        }
+
+        // ---- anchors
+
+        /// <summary>
+        /// Finds an object by name among the descendants of root (hidden ones too).
+        /// The root itself is not matched. Returns null when there is none.
+        /// </summary>
+        public static Transform FindAnchor(Transform root, string anchorName)
+        {
+            if (root == null || string.IsNullOrEmpty(anchorName)) return null;
+            Stack<Transform> todo = new Stack<Transform>();
+            for (int i = root.childCount - 1; i >= 0; i--) todo.Push(root.GetChild(i));
+            while (todo.Count > 0)
+            {
+                Transform t = todo.Pop();
+                if (t.name == anchorName) return t;
+                for (int i = t.childCount - 1; i >= 0; i--) todo.Push(t.GetChild(i));
+            }
+            return null;
+        }
+
+        /// <summary>True when at least one bay of the scene block names an anchor.</summary>
+        public static bool AnyAnchor(SpecScene sc)
+        {
+            if (sc == null || sc.bays == null) return false;
+            for (int i = 0; i < sc.bays.Length; i++)
+            {
+                if (sc.bays[i] != null && !string.IsNullOrEmpty(sc.bays[i].anchor)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Finds the anchor of every bay that names one, inside the given Station
+        /// root. Returns bay number to anchor. Throws one clear error that lists
+        /// every missing anchor. Changes nothing.
+        /// </summary>
+        public static Dictionary<int, Transform> ResolveAnchors(Transform stationRoot, SpecBay[] bays,
+            string specPath)
+        {
+            Dictionary<int, Transform> result = new Dictionary<int, Transform>();
+            if (bays == null) return result;
+            List<string> missing = new List<string>();
+            for (int i = 0; i < bays.Length; i++)
+            {
+                SpecBay b = bays[i];
+                if (b == null || string.IsNullOrEmpty(b.anchor)) continue;
+                Transform a = FindAnchor(stationRoot, b.anchor);
+                if (a == null) missing.Add("bay " + b.bay + " anchor \"" + b.anchor + "\"");
+                else result[b.bay] = a;
+            }
+            if (missing.Count > 0)
+            {
+                throw Fail(specPath, "not found inside the Station instance: " + string.Join(", ", missing.ToArray()) +
+                    ". Nothing was changed.");
+            }
+            return result;
+        }
+
+        // Looks up the anchors in the open scene. Reads only.
+        private static Dictionary<int, Transform> LoadAnchors(SpecScene sc, string specPath)
+        {
+            if (!AnyAnchor(sc)) return new Dictionary<int, Transform>();
+            StationView station = UnityEngine.Object.FindFirstObjectByType<StationView>(FindObjectsInactive.Include);
+            if (station == null)
+            {
+                throw Fail(specPath, "the scene " + sc.path + " has no Station instance to find the anchors in. " +
+                    "Nothing was changed.");
+            }
+            return ResolveAnchors(station.transform, sc.bays, specPath);
+        }
+
+        // Opens the scene (reading only) and checks the anchors, before any write.
+        private static void CheckSceneAnchors(PrefabSpec spec, string specPath)
+        {
+            SpecScene sc = spec.scene;
+            if (sc == null || string.IsNullOrEmpty(sc.path) || !AnyAnchor(sc)) return;
+            if (!File.Exists(sc.path)) throw Fail(specPath, "scene not found: " + sc.path);
+            EditorSceneManager.OpenScene(sc.path, OpenSceneMode.Single);
+            LoadAnchors(sc, specPath);
+        }
+
+        private static bool Near(Vector3 a, Vector3 b)
+        {
+            return Mathf.Abs(a.x - b.x) <= NearLimit && Mathf.Abs(a.y - b.y) <= NearLimit &&
+                Mathf.Abs(a.z - b.z) <= NearLimit;
+        }
+
+        /// <summary>
+        /// Puts an instance at an anchor: the anchor's world scale, and the content
+        /// centered on the anchor's world position (ShipView.CenterOn, as StationView
+        /// does). Returns false and leaves the instance exactly as it was when the
+        /// result is the same (within a tiny tolerance), so a build with no change
+        /// writes nothing.
+        /// </summary>
+        public static bool PlaceAtAnchor(GameObject instance, Transform anchor)
+        {
+            Transform t = instance.transform;
+            Vector3 oldPos = t.position;
+            Vector3 oldScale = t.localScale;
+
+            t.localScale = anchor.lossyScale;
+            t.position = anchor.position;
+            ShipView view = instance.GetComponent<ShipView>();
+            if (view != null) view.CenterOn(anchor.position);
+
+            if (Near(t.position, oldPos) && Near(t.localScale, oldScale))
+            {
+                t.position = oldPos;
+                t.localScale = oldScale;
+                return false;
+            }
+            return true;
         }
 
         private static void Validate(PrefabSpec spec, string specPath)
@@ -845,9 +984,9 @@ namespace GoodEnoughRepairs.EditorTools
                     throw Fail(specPath, where + ".bay must be from 1 to " + GameRules.DockingBays);
                 }
                 if (!seen.Add(b.bay)) throw Fail(specPath, where + ": bay " + b.bay + " is listed twice");
-                if (b.rectW <= 0f || b.rectH <= 0f)
+                if (string.IsNullOrEmpty(b.anchor) && (b.rectW <= 0f || b.rectH <= 0f))
                 {
-                    throw Fail(specPath, where + ": rectW and rectH must be more than 0");
+                    throw Fail(specPath, where + ": give an anchor, or rectW and rectH more than 0");
                 }
             }
         }
@@ -1603,12 +1742,13 @@ namespace GoodEnoughRepairs.EditorTools
         }
 
         // Puts one instance of the prefab in the open scene, or updates the existing
-        // one. With screen set, the rectangle (reference pixels) decides the position
+        // one. With an anchor, the anchor decides position and scale. With screen set,
+        // the rectangle (reference pixels) decides the position
         // and scale, and the ship's content is centered with the same ShipView code
         // StationView uses. An existing instance is kept: only position and scale
         // are set, and only when they differ. changed tells if the scene was changed.
         private static GameObject PlaceOne(GameObject prefab, GameObject existing, string name, Camera cam,
-            SpecScene sc, float rx, float ry, float rw, float rh, bool screen, out bool changed)
+            SpecScene sc, float rx, float ry, float rw, float rh, bool screen, Transform anchor, out bool changed)
         {
             GameObject instance = existing;
             if (instance == null)
@@ -1616,6 +1756,14 @@ namespace GoodEnoughRepairs.EditorTools
                 instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
                 instance.name = name;
             }
+
+            if (anchor != null)
+            {
+                bool moved = PlaceAtAnchor(instance, anchor);
+                changed = existing == null || moved;
+                return instance;
+            }
+
             ShipView view = instance.GetComponent<ShipView>();
 
             Vector3 pos;
@@ -1869,6 +2017,9 @@ namespace GoodEnoughRepairs.EditorTools
             EditorSceneManager.OpenScene(sc.path, OpenSceneMode.Single);
             bool sceneChanged = false;
 
+            // Anchors are read first: a missing one stops the build before any change.
+            Dictionary<int, Transform> anchors = LoadAnchors(sc, specPath);
+
             Camera cam = Camera.main;
             if (cam == null) cam = UnityEngine.Object.FindFirstObjectByType<Camera>();
             if (cam == null)
@@ -1889,7 +2040,15 @@ namespace GoodEnoughRepairs.EditorTools
             }
 
             bool hasBays = sc.bays != null && sc.bays.Length > 0;
-            bool screenPlacement = hasBays || sc.rectW > 0f;
+            bool anyRectBay = false;
+            if (hasBays)
+            {
+                for (int i = 0; i < sc.bays.Length; i++)
+                {
+                    if (string.IsNullOrEmpty(sc.bays[i].anchor)) anyRectBay = true;
+                }
+            }
+            bool screenPlacement = hasBays ? anyRectBay : sc.rectW > 0f;
             if (screenPlacement)
             {
                 if (sc.refWidth <= 0f || sc.refHeight <= 0f || sc.contentHeight <= 0f)
@@ -1931,10 +2090,15 @@ namespace GoodEnoughRepairs.EditorTools
                     string instanceName = InstanceName(spec.root.name, b.bay);
                     GameObject existing;
                     kept.TryGetValue(instanceName, out existing);
+                    Transform anchor;
+                    anchors.TryGetValue(b.bay, out anchor);
                     instances.Add(PlaceOne(prefab, existing, instanceName, cam, sc,
-                        b.rectX, b.rectY, b.rectW, b.rectH, true, out placedChanged));
+                        b.rectX, b.rectY, b.rectW, b.rectH, true, anchor, out placedChanged));
                     if (placedChanged) sceneChanged = true;
-                    fields.Add(string.IsNullOrEmpty(b.stationField) ? "bay" + b.bay + "View" : b.stationField);
+
+                    // Anchor bays are never linked to the Station by the builder.
+                    if (anchor != null) fields.Add("");
+                    else fields.Add(string.IsNullOrEmpty(b.stationField) ? "bay" + b.bay + "View" : b.stationField);
                 }
             }
             else
@@ -1942,7 +2106,7 @@ namespace GoodEnoughRepairs.EditorTools
                 GameObject existing;
                 kept.TryGetValue(spec.root.name, out existing);
                 instances.Add(PlaceOne(prefab, existing, spec.root.name, cam, sc,
-                    sc.rectX, sc.rectY, sc.rectW, sc.rectH, sc.rectW > 0f, out placedChanged));
+                    sc.rectX, sc.rectY, sc.rectW, sc.rectH, sc.rectW > 0f, null, out placedChanged));
                 if (placedChanged) sceneChanged = true;
                 fields.Add(sc.stationField);
             }
@@ -2005,8 +2169,9 @@ namespace GoodEnoughRepairs.EditorTools
                     ShipView v = instances[i].GetComponent<ShipView>();
                     if (v != null) others.Add(v);
                 }
-                int w = screenPlacement ? Mathf.RoundToInt(sc.refWidth) : 1280;
-                int h = screenPlacement ? Mathf.RoundToInt(sc.refHeight) : 720;
+                bool refSize = sc.refWidth > 0f && sc.refHeight > 0f && (screenPlacement || AnyAnchor(sc));
+                int w = refSize ? Mathf.RoundToInt(sc.refWidth) : 1280;
+                int h = refSize ? Mathf.RoundToInt(sc.refHeight) : 720;
                 TakeScreenshot(view, others, invView, warnView, creditsView, summaryView, sc.sampleDialog, cam,
                     sc.screenshot, SampleOverrides(sc, specPath), w, h, specPath);
                 photographed = true;
