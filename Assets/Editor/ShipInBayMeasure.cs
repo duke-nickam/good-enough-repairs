@@ -26,7 +26,9 @@
  *        anchor's position: the content center must be on the anchor, within the
  *        tolerance in pixels;
  *      - the ship's scale against the anchor's world scale (tolerance 0.001).
- *      A missing anchor is a FAIL (missing).
+ *      A missing anchor is a FAIL (missing). The anchors are looked up inside the
+ *      Station.prefab instance of the scene, found by its source prefab wherever it
+ *      sits (PrefabSpecBuilder.FindPrefabInstance), the same way the builder does.
  *   2. For bay 1: the first sample part of each band (red, green, blue), judged with
  *      BarBand against the sample ship's required level: the fill ratio (fill width /
  *      track width) against condition / 100, within the tolerance in pixels, and the
@@ -203,8 +205,11 @@ namespace GoodEnoughRepairs.EditorTools
                     return;
                 }
 
-                StationView station = UnityEngine.Object.FindFirstObjectByType<StationView>(
-                    FindObjectsInactive.Include);
+                // The Station instance, found by its source prefab wherever it sits
+                // in the scene, the same way the builder finds it.
+                int stationCount;
+                GameObject stationInstance = PrefabSpecBuilder.FindPrefabInstance(
+                    PrefabSpecBuilder.StationPrefabPath, out stationCount);
 
                 ShipView[] views = UnityEngine.Object.FindObjectsByType<ShipView>(
                     FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -224,7 +229,9 @@ namespace GoodEnoughRepairs.EditorTools
                     Transform anchor = null;
                     if (p.AnchorName != null)
                     {
-                        anchor = station == null ? null : PrefabSpecBuilder.FindAnchor(station.transform, p.AnchorName);
+                        anchor = stationInstance == null
+                            ? null
+                            : PrefabSpecBuilder.FindAnchor(stationInstance.transform, p.AnchorName);
                         if (anchor == null)
                         {
                             Missing("bay " + bay + " anchor " + p.AnchorName, "inside the Station instance in " + sc.path);
