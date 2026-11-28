@@ -6,8 +6,13 @@ Usage: python agents/checks/check_bay_anchors.py <spec path>
 The spec must be Assets/Prefabs/UX/ship_in_bay.spec.json, and each of its bays 1 to 3
 must name an anchor (scene.bays[].anchor).
 
-The script works in a temporary copy of the Unity project (Assets, Packages and
-ProjectSettings, in the system temp folder), so the repo's files are never changed.
+The script works in a temporary copy of the Unity project (Assets, Packages,
+ProjectSettings and the Library cache, in the system temp folder), so the repo's files
+are never changed. The Library cache is copied so that Unity opens the copy with the
+same imported assets and resolved packages as the repo. A copy with no Library makes
+Unity re-import everything and re-resolve the shader packages from scratch, which is
+where the shadergraph GUID compile errors came from. Only machine-bound parts of
+Library (Bee build cache, editor instance file, logs) are left out.
 In the copy it:
   1. runs the builder (PrefabSpecBuilder.BuildAll) and measures every ship against its
      anchor with ShipInBayMeasure (position and scale);
@@ -41,7 +46,8 @@ MEASURE_METHOD = "GoodEnoughRepairs.EditorTools.ShipInBayMeasure.Run"
 TOOL_SPEC_PATH = "Assets/Prefabs/UX/ship_in_bay.spec.json"
 SCENE_PATH = "Assets/Scenes/Main.unity"
 STATION_NAME = "Station.prefab"
-SKIP_TOP = ("Library", "Temp", "Logs", "obj", "UserSettings", ".git")
+SKIP_TOP = ("Temp", "Logs", "obj", "UserSettings", ".git")
+SKIP_LIBRARY = ("Bee", "EditorInstance.json")
 MOVE_BAY = 2
 MOVE_DELTA = 1.0
 POS_TOLERANCE = 0.0025
@@ -85,10 +91,14 @@ def find_station(project):
 
 def copy_project(project, target):
     top = os.path.abspath(project)
+    library = os.path.join(top, "Library")
 
     def ignore(directory, names):
-        if os.path.abspath(directory) == top:
+        d = os.path.abspath(directory)
+        if d == top:
             return [n for n in names if n in SKIP_TOP or n.endswith(".sln") or n.endswith(".csproj")]
+        if d == library:
+            return [n for n in names if n in SKIP_LIBRARY or n.endswith(".log")]
         return []
 
     shutil.copytree(project, target, ignore=ignore)
@@ -257,11 +267,6 @@ def parse_measure(lines, anchors):
     return per_bay, problems, shown
 
 
-def measure(unity, project, out_dir, tag):
-    """Build and measure in the copy. Return (per_bay, problems) or exit text."""
-    return None
-
-
 def main(argv):
     if len(argv) != 2:
         return fail("usage: python agents/checks/check_bay_anchors.py <spec path>")
@@ -314,7 +319,7 @@ def main(argv):
     work = os.path.join(out_dir, "project")
     try:
         copy_project(project, work)
-    except OSError as e:
+    except (OSError, shutil.Error) as e:
         return fail("could not copy the project: %s" % e)
 
     copy_scene = os.path.join(work, scene_rel)
