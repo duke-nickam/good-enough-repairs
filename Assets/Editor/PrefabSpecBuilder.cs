@@ -190,8 +190,10 @@
  *                      component, for example "bay1View" (gets the ShipView),
  *                      "inventoryView" (gets the InventoryView), "warningView"
  *                      (gets the WarningView), "creditsView" (gets the CreditsView)
- *                      or "summaryView" (gets the DaySummaryView). Empty means do
- *                      not connect. Not used when "bays" is given.
+ *                      or "summaryView" (gets the DaySummaryView). A field of type
+ *                      GameObject (for example "bay1Empty") gets the instance's
+ *                      object. Empty means do not connect. Not used when "bays"
+ *                      is given.
  *       Placement, option A: fit into a screen rectangle (ship prefabs)
  *         refWidth, refHeight   reference screen size in pixels, for example 1280, 720.
  *                      Before placing, the builder sets the camera aspect to
@@ -240,6 +242,8 @@
  *                      disk, which drops the shown state. With option A the shot has
  *                      the reference width and height. Text elements (textKey) are
  *                      in the screenshot.
+ *                      A prefab with none of those views (for example the empty
+ *                      bay box) cannot have a screenshot: leave it out.
  *       sampleDialog   only for a WarningView prefab: "release" (default) or "buy".
  *                      Which warning the screenshot shows.
  *       sampleConditions[]   optional. Sets the condition of sample ship parts
@@ -288,9 +292,10 @@
  *                      contentHeight, content center on the rectangle's center.
  *                      A bay with rectangle bays needs refWidth, refHeight and
  *                      contentHeight (and may use offsetY) in the scene block.
- *       stationField   optional, rectangle bays only. StationView field to connect.
- *                      Empty means "bay1View", "bay2View" or "bay3View" from the
- *                      bay number. Anchor bays are never connected.
+ *       stationField   optional. StationView field to connect. For a rectangle
+ *                      bay, empty means "bay1View", "bay2View" or "bay3View" from
+ *                      the bay number. For an anchor bay, empty means not
+ *                      connected; a name connects it (see ANCHORS below).
  *   Instance names in the scene: "<root name>_Bay1", "_Bay2", "_Bay3". Running the
  *   spec again updates them in place. A bay that is no longer listed has its
  *   instance removed. The measure tool reads the same entries and fails a
@@ -308,7 +313,8 @@
  *   inside the Station instance in the scene. The anchor marks the center of the
  *   ship. The instance gets the anchor's world scale, and is centered on the
  *   anchor's world position the way ShipView.CenterOn centers a ship (the center
- *   of the body and bars). An anchor wins over a rectangle.
+ *   of the body and bars). An anchor wins over a rectangle. A prefab without a
+ *   ShipView (the empty bay box) gets the anchor's position and scale directly.
  *   - The Station instance is the instance of Assets/Prefabs/World/Station.prefab
  *     in the scene, found by its source prefab wherever it sits. If the scene has
  *     none, the builder adds one as a child of the StationView object, with the
@@ -321,8 +327,12 @@
  *     anchor (or a scene with no StationView and no Station instance) stops the
  *     build with an error that names the spec, the bay and the anchor, and
  *     nothing is saved: not the prefab, not the scene.
- *   - The builder does not set the bay1View to bay3View fields of StationView for
- *     anchor bays: someone else links the ships to the Station.
+ *   - An anchor bay is connected to the Station only when it names a
+ *     "stationField". With none, someone else links it. Example, the empty bay
+ *     box (a prefab with a root object and a text element with key bay_empty):
+ *       { "bay": 1, "anchor": "Bay1", "stationField": "bay1Empty" }
+ *     The field is of type GameObject and gets the instance's object. StationView
+ *     shows the box while the bay is empty and puts the bay number in its text.
  *   - Moving an anchor and building again moves only that ship. A build with no
  *     change leaves the scene file as it is, so there is no Git diff.
  *
@@ -975,9 +985,10 @@ namespace GoodEnoughRepairs.EditorTools
         /// <summary>
         /// Puts an instance at an anchor: the anchor's world scale, and the content
         /// centered on the anchor's world position (ShipView.CenterOn, as StationView
-        /// does). Returns false and leaves the instance exactly as it was when the
-        /// result is the same (within a tiny tolerance), so a build with no change
-        /// writes nothing.
+        /// does). Without a ShipView (the empty bay box) the instance origin goes to
+        /// the anchor. Returns false and leaves the instance exactly as it was when
+        /// the result is the same (within a tiny tolerance), so a build with no
+        /// change writes nothing.
         /// </summary>
         public static bool PlaceAtAnchor(GameObject instance, Transform anchor)
         {
@@ -1967,7 +1978,13 @@ namespace GoodEnoughRepairs.EditorTools
             string propType = prop.type ?? "";
             UnityEngine.Object component;
             string needed;
-            if (propType.Contains("WarningView"))
+            if (propType.Contains("GameObject"))
+            {
+                // A plain object field (for example the empty bay box).
+                component = instance;
+                needed = "GameObject";
+            }
+            else if (propType.Contains("WarningView"))
             {
                 component = instance.GetComponent<WarningView>();
                 needed = "WarningView";
@@ -2197,8 +2214,8 @@ namespace GoodEnoughRepairs.EditorTools
                         b.rectX, b.rectY, b.rectW, b.rectH, true, anchor, out placedChanged));
                     if (placedChanged) sceneChanged = true;
 
-                    // Anchor bays are never linked to the Station by the builder.
-                    if (anchor != null) fields.Add("");
+                    // An anchor bay is connected only when it names a field.
+                    if (anchor != null) fields.Add(string.IsNullOrEmpty(b.stationField) ? "" : b.stationField);
                     else fields.Add(string.IsNullOrEmpty(b.stationField) ? "bay" + b.bay + "View" : b.stationField);
                 }
             }

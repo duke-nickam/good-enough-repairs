@@ -1,0 +1,25 @@
+{
+  "prefabPath": "Assets/Prefabs/UX/EmptyBay.prefab",
+  "sprites": [
+    { "key": "box", "path": "Assets/Prefabs/UX/ShipInBayArt/PlaceholderBox.png",
+      "pivotX": 0.5, "pivotY": 0.5, "pixelsPerUnit": 4 }
+  ],
+  "root": { "name": "EmptyBay" },
+  "objects": [
+    { "name": "Frame", "sprite": "box", "color": "#5A6575", "sortingOrder": 0,
+      "posX": 0, "posY": 0, "scaleX": 3, "scaleY": 3.62 },
+    { "name": "Inside", "sprite": "box", "color": "#1C1F26", "sortingOrder": 1,
+      "posX": 0, "posY": 0, "scaleX": 2.8, "scaleY": 3.42 },
+    { "name": "EmptyText", "textKey": "bay_empty", "sortingOrder": 2, "textColor": "#FFFFFF",
+      "posX": 0, "posY": 0, "textSize": 0.3, "textAlign": "center" }
+  ],
+  "links": [],
+  "scene": {
+    "path": "Assets/Scenes/Main.unity",
+    "bays": [
+      { "bay": 1, "anchor": "Bay1", "stationField": "bay1Empty" },
+      { "bay": 2, "anchor": "Bay2", "stationField": "bay2Empty" },
+      { "bay": 3, "anchor": "Bay3", "stationField": "bay3Empty" }
+    ]
+  }
+}

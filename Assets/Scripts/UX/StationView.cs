@@ -9,6 +9,11 @@ namespace GoodEnoughRepairs
     /// them, hands the Run's commands to the other views and starts a new run on
     /// Play again. It decides no rules: every ship and number comes from Logic,
     /// every word from ui_text.json.
+    ///
+    /// Each bay's ship view (a ShipInBay instance) already sits at its bay's
+    /// anchor with the anchor's scale, placed by the builder. This view never
+    /// moves or scales it: a docked ship shows where its bay's instance is. An
+    /// empty bay shows its empty box, which sits at the same anchor.
     /// </summary>
     public sealed class StationView : MonoBehaviour
     {
@@ -21,17 +26,29 @@ namespace GoodEnoughRepairs
         [SerializeField] private GameDataAsset gameData;
 
         /// <summary>
-        /// Optional prefab instance for bay 1. When assigned, it shows the bay 1
-        /// ship every frame, centered in the bay, and the old OnGUI ship panel is
-        /// not used for that bay. An empty bay hides its view.
+        /// Ship view of bay 1 (a ShipInBay instance). It shows the bay 1 ship and
+        /// hides itself when the bay is empty.
         /// </summary>
         public ShipView bay1View;
 
-        /// <summary>Optional prefab instance for bay 2. Works like bay1View.</summary>
+        /// <summary>Ship view of bay 2. Works like bay1View.</summary>
         public ShipView bay2View;
 
-        /// <summary>Optional prefab instance for bay 3. Works like bay1View.</summary>
+        /// <summary>Ship view of bay 3. Works like bay1View.</summary>
         public ShipView bay3View;
+
+        /// <summary>
+        /// Empty box of bay 1: an object shown while the bay has no ship and hidden
+        /// when a ship docks. A TextKeyView inside it (key bay_empty) gets the bay
+        /// number.
+        /// </summary>
+        public GameObject bay1Empty;
+
+        /// <summary>Empty box of bay 2. Works like bay1Empty.</summary>
+        public GameObject bay2Empty;
+
+        /// <summary>Empty box of bay 3. Works like bay1Empty.</summary>
+        public GameObject bay3Empty;
 
         /// <summary>
         /// Optional inventory panel prefab instance. When assigned, it gets the
@@ -52,18 +69,11 @@ namespace GoodEnoughRepairs
         /// <summary>Optional end-of-day summary prefab instance.</summary>
         public DaySummaryView summaryView;
 
-        private const float Margin = 20f;
-        private const float Gap = 16f;
-        private const float BayHeight = 150f;
-
         private BalanceData balance;
         private ContentData content;
         private Run run;
         private int runsStarted;
-        private Ship[] shown;
-        private ShipPanel[] views;
         private int surplusMargin;
-        private GUIStyle centeredLabel;
 
         /// <summary>The run being shown, or null before the start.</summary>
         public Run CurrentRun
@@ -83,6 +93,18 @@ namespace GoodEnoughRepairs
             }
         }
 
+        /// <summary>The empty box of a bay (0-2), or null when the bay has none.</summary>
+        private GameObject EmptyOf(int bay)
+        {
+            switch (bay)
+            {
+                case 0: return bay1Empty;
+                case 1: return bay2Empty;
+                case 2: return bay3Empty;
+                default: return null;
+            }
+        }
+
         private void Awake()
         {
             // The text is loaded once and shared with every view.
@@ -98,8 +120,6 @@ namespace GoodEnoughRepairs
             }
 
             surplusMargin = BarBand.SurplusMargin(balance.requiredFighterPercent, balance.requiredFreighterPercent);
-            shown = new Ship[GameRules.DockingBays];
-            views = new ShipPanel[GameRules.DockingBays];
 
             StartNewRun();
         }
@@ -110,37 +130,61 @@ namespace GoodEnoughRepairs
         {
             Disconnect();
 
-            for (int bay = 0; bay < shown.Length; bay++)
-            {
-                shown[bay] = null;
-                views[bay] = null;
-            }
-
-            run = RunFactory.Create(balance, content, seed + runsStarted);
+            Run newRun = RunFactory.Create(balance, content, seed + runsStarted);
             runsStarted++;
+
+            newRun.Commands.PartBought += OnPartBought;
+
+            if (inventoryView != null) inventoryView.Bind(newRun.Moves, balance);
+            if (warningView != null) warningView.Bind(newRun.Commands, content);
+            for (int bay = 0; bay < GameRules.DockingBays; bay++)
+            {
+                ShipView v = ViewOf(bay);
+                if (v != null) v.Bind(newRun.Commands, warningView, content);
+            }
+            if (creditsView != null) creditsView.Bind(newRun);
+            if (summaryView != null) summaryView.Bind(newRun, OnContinued, OnPlayAgain);
+
+            ShowRun(newRun, surplusMargin);
+            newRun.StartDay();
+        }
+
+        /// <summary>
+        /// Starts showing a run: follows its dock and leave events and shows every
+        /// bay now (ship views and empty boxes). Does not move or scale any view.
+        /// surplusMargin is how far above the required level a part counts as surplus.
+        /// </summary>
+        public void ShowRun(Run newRun, int margin)
+        {
+            Unsubscribe();
+            run = newRun;
+            surplusMargin = margin;
+            if (run == null) return;
 
             run.Bays.ShipDocked += OnShipDocked;
             run.Bays.ShipLeft += OnShipLeft;
-            run.Commands.PartBought += OnPartBought;
 
-            if (inventoryView != null) inventoryView.Bind(run.Moves, balance);
-            if (warningView != null) warningView.Bind(run.Commands, content);
-            for (int bay = 0; bay < shown.Length; bay++)
+            for (int bay = 0; bay < GameRules.DockingBays; bay++)
             {
-                ShipView v = ViewOf(bay);
-                if (v != null) v.Bind(run.Commands, warningView, content);
+                GameObject box = EmptyOf(bay);
+                if (box == null) continue;
+                TextKeyView label = box.GetComponentInChildren<TextKeyView>(true);
+                if (label != null) label.SetArgs(bay + 1);
             }
-            if (creditsView != null) creditsView.Bind(run);
-            if (summaryView != null) summaryView.Bind(run, OnContinued, OnPlayAgain);
+            RefreshBays();
+        }
 
-            run.StartDay();
+        private void Unsubscribe()
+        {
+            if (run == null) return;
+            run.Bays.ShipDocked -= OnShipDocked;
+            run.Bays.ShipLeft -= OnShipLeft;
         }
 
         private void Disconnect()
         {
             if (run == null) return;
-            run.Bays.ShipDocked -= OnShipDocked;
-            run.Bays.ShipLeft -= OnShipLeft;
+            Unsubscribe();
             run.Commands.PartBought -= OnPartBought;
             run = null;
         }
@@ -158,70 +202,29 @@ namespace GoodEnoughRepairs
 
         private void Update()
         {
-            if (run == null) return;
-
-            for (int bay = 0; bay < shown.Length; bay++)
-            {
-                ShipView v = ViewOf(bay);
-                if (v == null) continue;
-                v.Show(shown[bay], surplusMargin);
-                if (shown[bay] != null) CenterInBay(v, bay);
-            }
+            // Keeps the bars current while parts change.
+            RefreshBays();
         }
 
-        /// <summary>
-        /// Puts the ship at the center of the bay's rectangle on screen. The ship is
-        /// centered on its content bounds (body and bars), the same rule the
-        /// prefab builder uses (ShipView.CenterOn).
-        /// </summary>
-        private static void CenterInBay(ShipView view, int bay)
-        {
-            Camera cam = Camera.main;
-            if (cam == null) return;
-
-            Rect rect = BayRect(bay);
-            Transform t = view.transform;
-            float depth = Mathf.Abs(t.position.z - cam.transform.position.z);
-            Vector3 screen = new Vector3(rect.center.x, Screen.height - rect.center.y, depth);
-            Vector3 target = cam.ScreenToWorldPoint(screen);
-            target.z = t.position.z;
-            t.position = target;
-            view.CenterOn(target);
-        }
-
-        private void OnGUI()
+        /// <summary>Shows every bay: its ship view, or its empty box.</summary>
+        public void RefreshBays()
         {
             if (run == null) return;
+            for (int bay = 0; bay < GameRules.DockingBays; bay++) ShowBay(bay);
+        }
 
-            if (centeredLabel == null)
+        private void ShowBay(int bay)
+        {
+            Ship ship = run.Bays.GetShip(bay);
+
+            ShipView v = ViewOf(bay);
+            if (v != null) v.Show(ship, surplusMargin);
+
+            GameObject box = EmptyOf(bay);
+            if (box != null)
             {
-                centeredLabel = new GUIStyle(GUI.skin.label);
-                centeredLabel.alignment = TextAnchor.MiddleCenter;
-            }
-
-            for (int bay = 0; bay < shown.Length; bay++)
-            {
-                bool hasView = ViewOf(bay) != null;
-                if (!(hasView && shown[bay] != null)) DrawBay(bay);
-
-                // A bay with a ship view opens nothing: the view is already the ship.
-                Rect rect = BayRect(bay);
-                if (!hasView && shown[bay] != null && GUI.Button(rect, GUIContent.none, GUIStyle.none))
-                {
-                    views[bay] = views[bay] == null ? new ShipPanel(shown[bay], surplusMargin, content) : null;
-                }
-            }
-
-            for (int bay = 0; bay < views.Length; bay++)
-            {
-                if (views[bay] == null) continue;
-                Ship ship = views[bay].Ship;
-                if (views[bay].Draw(ViewRect(bay)))
-                {
-                    // The only release path: the warning dialog and the release
-                    // command. With no dialog connected, the button does nothing.
-                    if (warningView != null) warningView.RequestRelease(ship);
-                }
+                bool want = ship == null;
+                if (box.activeSelf != want) box.SetActive(want);
             }
         }
 
@@ -232,72 +235,18 @@ namespace GoodEnoughRepairs
 
         private void OnShipDocked(Ship ship, int bay)
         {
-            shown[bay] = ship;
+            if (bay >= 0 && bay < GameRules.DockingBays) ShowBay(bay);
         }
 
         private void OnShipLeft(Ship ship, int bay)
         {
-            shown[bay] = null;
-            views[bay] = null;
+            if (bay >= 0 && bay < GameRules.DockingBays) ShowBay(bay);
         }
 
         // A bought part can send the old part to the inventory: redraw the panel.
         private void OnPartBought(BuyResult result)
         {
             if (inventoryView != null) inventoryView.Refresh();
-        }
-
-        private void DrawBay(int bay)
-        {
-            Rect rect = BayRect(bay);
-            ShipPanel.DrawPanel(rect);
-
-            float x = rect.x + ShipPanel.Pad;
-            float w = rect.width - 2f * ShipPanel.Pad;
-            Ship ship = shown[bay];
-
-            if (ship == null)
-            {
-                GUI.Label(new Rect(x, rect.y + rect.height / 2f - 9f, w, 18f),
-                    content.Text(UiKeys.BayEmpty, bay + 1));
-                return;
-            }
-
-            // Bay 1 is centered both ways: the content block is moved to the middle
-            // of the bay and its text is centered. Other bays keep their layout.
-            bool center = bay == 0;
-            float contentTop = ShipPanel.Pad;
-            float contentBottom = 96f + 12f;
-            float shift = center ? (BayHeight - (contentBottom - contentTop)) / 2f - contentTop : 0f;
-            GUIStyle style = center ? centeredLabel : GUI.skin.label;
-            float top = rect.y + shift;
-
-            GUI.Label(new Rect(x, top + ShipPanel.Pad, w, 18f),
-                content.Text(UiKeys.BayLabel, bay + 1) + " " + ShipPanel.ShipTypeName(content, ship.Type), style);
-            GUI.Label(new Rect(x, top + 32f, w, 18f), content.Text(UiKeys.Payment, ship.Payment), style);
-            GUI.Label(new Rect(x, top + 52f, w, 18f), content.Text(UiKeys.Needs, ship.RequiredLevel), style);
-
-            Part weakest = ship.WeakestPart;
-            if (weakest != null)
-            {
-                GUI.Label(new Rect(x, top + 72f, w, 18f),
-                    content.Text(UiKeys.Weakest, ShipPanel.PartName(content, weakest.Type), weakest.Condition), style);
-                ShipPanel.DrawBar(new Rect(x, top + 96f, w, 12f),
-                    weakest.Condition,
-                    BarColors.ColorFor(weakest, ship.RequiredLevel, surplusMargin),
-                    ship.RequiredLevel);
-            }
-        }
-
-        private static Rect BayRect(int bay)
-        {
-            return new Rect(Margin + bay * (ShipPanel.Width + Gap), Margin, ShipPanel.Width, BayHeight);
-        }
-
-        private static Rect ViewRect(int bay)
-        {
-            Rect bayRect = BayRect(bay);
-            return new Rect(bayRect.x, Margin + BayHeight + Gap, ShipPanel.Width, ShipPanel.Height);
         }
     }
 }
