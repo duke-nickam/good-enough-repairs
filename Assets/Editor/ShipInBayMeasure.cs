@@ -21,17 +21,26 @@
  *      (body and bars, ShipView.TryGetContentBounds) against the center of that bay's
  *      screen rectangle in the spec (scene.bays, or the single scene rectangle as bay 1).
  *      A bay the spec does not place is a FAIL (missing).
+ *   1b. For a bay that names an anchor (scene.bays[].anchor), two lines instead:
+ *      - the ship's position (the instance origin and the content center) against the
+ *        anchor's position: the content center must be on the anchor, within the
+ *        tolerance in pixels;
+ *      - the ship's scale against the anchor's world scale (tolerance 0.001).
+ *      A missing anchor is a FAIL (missing). The anchors are looked up inside the
+ *      Station.prefab instance of the scene, found by its source prefab wherever it
+ *      sits (PrefabSpecBuilder.FindPrefabInstance), the same way the builder does.
  *   2. For bay 1: the first sample part of each band (red, green, blue), judged with
  *      BarBand against the sample ship's required level: the fill ratio (fill width /
  *      track width) against condition / 100, within the tolerance in pixels, and the
  *      fill color against the band's color.
  *
- * Where values come from: rectangles and sample conditions from the spec, the required
- * level from the generated ship. The balance is read from Assets/GameData/balance.json.
+ * Where values come from: rectangles, anchors and sample conditions from the spec, the
+ * required level from the generated ship. The balance is read from Assets/GameData/balance.json.
  * The scene is not saved after the sample ships are shown.
  */
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using UnityEditor;
@@ -43,6 +52,7 @@ namespace GoodEnoughRepairs.EditorTools
     {
         private const string SpecPath = "Assets/Prefabs/UX/ship_in_bay.spec.json";
         private const float TolerancePx = 1f;
+        private const float ScaleTolerance = 0.001f;
 
         private static bool failed;
 
@@ -68,6 +78,11 @@ namespace GoodEnoughRepairs.EditorTools
         private static string N(float v)
         {
             return v.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        private static string V(Vector3 v)
+        {
+            return N(v.x) + "," + N(v.y) + "," + N(v.z);
         }
 
         private static void Line(string name, string measured, string expected, bool pass)
@@ -114,10 +129,12 @@ namespace GoodEnoughRepairs.EditorTools
             return Mathf.Abs(c.x - a.x);
         }
 
-        // What the spec places for one bay: the scene instance name and the rectangle.
+        // What the spec places for one bay: the scene instance name, and either an
+        // anchor name or a rectangle.
         private sealed class Placement
         {
             public string InstanceName;
+            public string AnchorName;
             public Rect Rect;
         }
 
@@ -131,9 +148,12 @@ namespace GoodEnoughRepairs.EditorTools
                 for (int i = 0; i < sc.bays.Length; i++)
                 {
                     SpecBay b = sc.bays[i];
-                    if (b == null || b.bay < 1 || b.bay > result.Length || b.rectW <= 0f || b.rectH <= 0f) continue;
+                    if (b == null || b.bay < 1 || b.bay > result.Length) continue;
+                    bool hasAnchor = !string.IsNullOrEmpty(b.anchor);
+                    if (!hasAnchor && (b.rectW <= 0f || b.rectH <= 0f)) continue;
                     Placement p = new Placement();
                     p.InstanceName = PrefabSpecBuilder.InstanceName(spec.root.name, b.bay);
+                    p.AnchorName = hasAnchor ? b.anchor : null;
                     p.Rect = new Rect(b.rectX, b.rectY, b.rectW, b.rectH);
                     result[b.bay - 1] = p;
                 }
@@ -185,6 +205,12 @@ namespace GoodEnoughRepairs.EditorTools
                     return;
                 }
 
+                // The Station instance, found by its source prefab wherever it sits
+                // in the scene, the same way the builder finds it.
+                int stationCount;
+                GameObject stationInstance = PrefabSpecBuilder.FindPrefabInstance(
+                    PrefabSpecBuilder.StationPrefabPath, out stationCount);
+
                 ShipView[] views = UnityEngine.Object.FindObjectsByType<ShipView>(
                     FindObjectsInactive.Include, FindObjectsSortMode.None);
                 for (int bay = 1; bay <= placements.Length; bay++)
@@ -200,7 +226,20 @@ namespace GoodEnoughRepairs.EditorTools
                     }
                     if (view == null) { Missing(label, p.InstanceName + " in " + sc.path); continue; }
 
-                    MeasureView(sc, view, cam, balance, bay, p.Rect);
+                    Transform anchor = null;
+                    if (p.AnchorName != null)
+                    {
+                        anchor = stationInstance == null
+                            ? null
+                            : PrefabSpecBuilder.FindAnchor(stationInstance.transform, p.AnchorName);
+                        if (anchor == null)
+                        {
+                            Missing("bay " + bay + " anchor " + p.AnchorName, "inside the Station instance in " + sc.path);
+                            continue;
+                        }
+                    }
+
+                    MeasureView(sc, view, cam, balance, bay, p.Rect, anchor);
                 }
             }
             finally
@@ -210,7 +249,7 @@ namespace GoodEnoughRepairs.EditorTools
         }
 
         private static void MeasureView(SpecScene sc, ShipView view, Camera cam, BalanceData balance, int bay,
-            Rect rect)
+            Rect rect, Transform anchor)
         {
             int margin = BarBand.SurplusMargin(balance.requiredFighterPercent, balance.requiredFreighterPercent);
             Ship ship = ShipFactory.Create(balance, balance.days[0], new System.Random(bay));
@@ -231,11 +270,27 @@ namespace GoodEnoughRepairs.EditorTools
             }
             view.Show(ship, margin, overrides);
 
-            // 1. Ship center against this bay's center.
+            // 1. Ship center against this bay's center (or its anchor).
             Bounds bounds;
             if (!view.TryGetContentBounds(out bounds))
             {
                 Missing("bay " + bay + " ship center", "content bounds");
+            }
+            else if (anchor != null)
+            {
+                Vector2 got = ToPx(cam, bounds.center, sc.refWidth, sc.refHeight);
+                Vector2 want = ToPx(cam, anchor.position, sc.refWidth, sc.refHeight);
+                bool ok = Mathf.Abs(got.x - want.x) <= TolerancePx && Mathf.Abs(got.y - want.y) <= TolerancePx;
+                Line("ship position vs anchor " + anchor.name + " (origin " + V(view.transform.position) +
+                    ", content center px x,y)", N(got.x) + "," + N(got.y),
+                    N(want.x) + "," + N(want.y) + " (anchor at " + V(anchor.position) + ")", ok);
+
+                Vector3 gotScale = view.transform.lossyScale;
+                Vector3 wantScale = anchor.lossyScale;
+                bool scaleOk = Mathf.Abs(gotScale.x - wantScale.x) <= ScaleTolerance &&
+                    Mathf.Abs(gotScale.y - wantScale.y) <= ScaleTolerance;
+                Line("ship scale vs anchor " + anchor.name + " (x,y)", N(gotScale.x) + "," + N(gotScale.y),
+                    N(wantScale.x) + "," + N(wantScale.y), scaleOk);
             }
             else
             {

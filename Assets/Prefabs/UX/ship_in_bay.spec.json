@@ -177,9 +177,9 @@
     "refWidth": 1280, "refHeight": 720,
     "contentHeight": 4.1, "offsetY": 0,
     "bays": [
-      { "bay": 1, "rectX": 20,  "rectY": 20, "rectW": 260, "rectH": 150 },
-      { "bay": 2, "rectX": 296, "rectY": 20, "rectW": 260, "rectH": 150 },
-      { "bay": 3, "rectX": 572, "rectY": 20, "rectW": 260, "rectH": 150 }
+      { "bay": 1, "anchor": "Bay1" },
+      { "bay": 2, "anchor": "Bay2" },
+      { "bay": 3, "anchor": "Bay3" }
     ],
     "screenshot": "ship_in_bay.png",
     "sampleConditions": [

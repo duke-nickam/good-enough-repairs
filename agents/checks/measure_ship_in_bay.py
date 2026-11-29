@@ -4,10 +4,13 @@
 Usage: python agents/checks/measure_ship_in_bay.py <spec path>
 
 The spec must be the ship in bay spec the Unity tool measures
-(Assets/Prefabs/UX/ship_in_bay.spec.json). The script runs
-GoodEnoughRepairs.EditorTools.ShipInBayMeasure.Run and prints the
+(Assets/Prefabs/UX/ship_in_bay.spec.json), and its bay 1 must name an anchor.
+The script runs GoodEnoughRepairs.EditorTools.ShipInBayMeasure.Run and prints the
 MEASURE lines and the RESULT line from Unity's log, and any
 "SCREENSHOT: <absolute path>" lines the run made.
+
+The ship is measured against the Bay1 anchor (its position and its scale), not
+against a screen rectangle. The bar fill ratio and color checks stay.
 
 Unity's executable path comes only from the UNITY_PATH environment variable.
 The log is written to a temp folder outside the project.
@@ -30,12 +33,15 @@ METHOD = "GoodEnoughRepairs.EditorTools.ShipInBayMeasure.Run"
 TOOL_SPEC_PATH = "Assets/Prefabs/UX/ship_in_bay.spec.json"
 MEASURE_LINE = re.compile(r"^MEASURE .*\s(PASS|FAIL)\s*$")
 RESULT_LINE = re.compile(r"^RESULT: (PASS|FAIL)\s*$")
-REQUIRED = [
-    ("ship center", "center"),
-    ("red bar", "red bar"),
-    ("green bar", "green bar"),
-    ("blue bar", "blue bar"),
-]
+
+
+def bay1_anchor(data):
+    bays = data["scene"].get("bays")
+    if isinstance(bays, list):
+        for b in bays:
+            if isinstance(b, dict) and b.get("bay") == 1:
+                return b.get("anchor") or None
+    return None
 
 
 def main(argv):
@@ -53,6 +59,10 @@ def main(argv):
         return fail("spec is not readable JSON: %s" % e)
     if not isinstance(data, dict) or not isinstance(data.get("scene"), dict):
         return fail("spec has no scene block: " + spec)
+
+    anchor = bay1_anchor(data)
+    if anchor is None:
+        return fail("spec bay 1 names no anchor (scene.bays[].anchor): " + spec)
 
     project = find_project(spec)
     if project is None:
@@ -80,6 +90,14 @@ def main(argv):
     if report_compile_errors(log_lines, log_path):
         return 1
 
+    required = [
+        ("ship position vs anchor " + anchor, "ship position against the " + anchor + " anchor"),
+        ("ship scale vs anchor " + anchor, "ship scale against the " + anchor + " anchor"),
+        ("red bar", "red bar"),
+        ("green bar", "green bar"),
+        ("blue bar", "blue bar"),
+    ]
+
     tolerance = [l.rstrip() for l in log_lines if l.startswith("TOLERANCE: ")]
     measures = [l.rstrip() for l in log_lines if MEASURE_LINE.match(l)]
     errors = [l.rstrip() for l in log_lines
@@ -100,9 +118,12 @@ def main(argv):
     if failed_lines:
         problems.append("%d measurement(s) failed" % len(failed_lines))
 
-    for key, label in REQUIRED:
+    for key, label in required:
         if not any(key in l for l in measures):
             problems.append("no MEASURE line for the " + label)
+
+    if any("ship center vs bay 1 center" in l for l in measures):
+        problems.append("bay 1 was measured against a screen rectangle, not the anchor")
 
     if not results:
         problems.append("RESULT line is missing")
@@ -130,7 +151,7 @@ def main(argv):
         print("FAIL: " + ascii_text("; ".join(problems)) + ". Log: " + ascii_text(log_path))
         return 1
 
-    print("OK: ship in bay measured, all lines PASS")
+    print("OK: ship in bay measured against the %s anchor, all lines PASS" % ascii_text(anchor))
     return 0
 
 
