@@ -15,6 +15,8 @@ It does not open the build in a browser: the designer plays it.
 Unity's path comes only from the UNITY_PATH environment variable. The log is
 written to a temp folder outside the project.
 At the end it prints the folder to zip and upload.
+Run by hand in a terminal, it plays a sound when it ends: rising notes when
+the build is fine, one low tone when it failed. Inside the runner it is silent.
 
 Exit 0 when all is fine, exit 1 otherwise.
 """
@@ -59,6 +61,23 @@ LOG_PATTERNS = [
     ("JSON error", re.compile(r"\bJSON\b.*(?i:error|exception|invalid|parse|failed)")),
     ("JSON error", re.compile(r"(?i:error|exception|invalid|parse|failed).*\bJSON\b")),
 ]
+
+DONE_TONES = {  # (frequency in Hz, length in ms), like the runner's alerts
+    "ok": [(660, 110), (880, 110), (1100, 180)],
+    "fail": [(440, 400)],
+}
+
+
+def done_sound(ok):
+    """A sound when the build ends, only in a terminal (the runner captures the output)."""
+    if not sys.stdout.isatty():
+        return
+    try:
+        import winsound  # Windows only
+        for freq, ms in DONE_TONES["ok" if ok else "fail"]:
+            winsound.Beep(freq, ms)
+    except (ImportError, RuntimeError):
+        print("\a", end="", flush=True)  # other systems: the terminal bell
 
 
 def log_problems(log_lines):
@@ -158,4 +177,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    code = main(sys.argv)
+    done_sound(code == 0)
+    sys.exit(code)
