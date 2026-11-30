@@ -44,7 +44,7 @@ docs/crew/                    the crew's documents, e.g. the technical design (a
 
 Request [#16](https://github.com/duke-nickam/good-enough-repairs/issues/16) asked the Director for three content outputs from the GDD. It planned epic [#35](https://github.com/duke-nickam/good-enough-repairs/issues/35), merged as PR [#41](https://github.com/duke-nickam/good-enough-repairs/pull/41). A polish request, [#42](https://github.com/duke-nickam/good-enough-repairs/issues/42), followed as epic [#43](https://github.com/duke-nickam/good-enough-repairs/issues/43), PR [#45](https://github.com/duke-nickam/good-enough-repairs/pull/45). Everything ran on the [agent board](https://github.com/users/duke-nickam/projects/1).
 
-**What was generated**, in `Assets/StreamingAssets/content/`:
+**What was generated**, in `Assets/StreamingAssets/content/` (since Assignment 7 in `Assets/GameData/content/`):
 
 | File | Agent | Content |
 |---|---|---|
@@ -86,9 +86,11 @@ The goal-oriented agent is the **Director** in goal mode, not a separate script:
 | Assignment part | Where it lives |
 |---|---|
 | `priority_score()` | [`agents/board/priority.py`](agents/board/priority.py): +30 swap loop, +10 per gap that needs it, -20 to -5 by the production plan's cut order, 0 / -5 / -10 by size. The Director judges the factors; the function makes the order repeatable. The score is the epic's **Priority** field on the board, with its breakdown as a comment |
-| Gap detection | The Director's goal step ([`agents/board/agents.py`](agents/board/agents.py) `GOAL_FORMAT`, [`runner.py`](agents/board/runner.py) `apply_gaps`). Like a lead before AI it scans the **board**, not the code: a GDD feature without a Done epic is a gap and gets an epic in Backlog. The programmers read the code their tasks list |
+| Gap detection | The Director's goal step ([`agents/board/agents.py`](agents/board/agents.py) `GOAL_FORMAT`, [`runner.py`](agents/board/runner.py) `apply_gaps`). Like a lead before AI it scans the **board**, not the code: a GDD feature without a Done epic is a gap and gets an epic in Backlog. The programmers read the code their tasks list. Since Assignment 7 the gap pass starts from the code ([below](#gap-detection-from-the-code)) |
 | Code-writing step | The top gap's epic gets tasks for the Programmer, QA Playtester and UX Designer. On a code task the Programmer first posts a **design note** for the designer; every C# task runs the Unity check [`agents/checks/editmode.py`](agents/checks/editmode.py) (Unity compiles the project and runs the EditMode tests in batch mode), and the agent fixes failures within its attempt |
 | Iteration loop | When the epic is merged the runner reports it to the goal, the Director scans the board again, re-scores and plans the next gap. It stops when the goal is met, or asks the designer after 3 epics |
+
+The whole goal run, every gap pass and ranking: [`docs/assignment-5/goal-run.md`](docs/assignment-5/goal-run.md).
 
 The game runs as code alone (GDD v1.5), so tests and bots play it without scenes. The crew's [technical design](docs/crew/technical-design.md) says how, written by the Programmer and approved by the designer.
 
@@ -169,5 +171,55 @@ The bar is more than the total: the run end reached 90/100 in round 2, but one l
 ### What the loop taught the system
 
 The first seed run stalled at 89. From round 3 the lines followed every rule, but the Evaluator kept marking down "underpaid and resourceful" and "rugged, kept station" because two lines showed no station. It read those rules as quotas: every line must show the station. The Refiner obeyed and packed benches and patched panels into every line, until one broke the length rule. The fix went into the guide and the Evaluator, not the content: both rules now say they are limits (a line that does not show the station follows them), and the Evaluator never asks for more than a rule requires. The second run met the bar in 3 rounds with about half the tokens.
+
+## Assignment 7: the pipeline in the engine
+
+**Play:** the WebGL build on itch.io, in the browser; the link is in the submission.
+
+**Pipeline run (videos):**
+
+- [Run 1, 6 min](https://youtu.be/HbIsbui5tnc): `crew.py run` on request #173: the Lead Programmer's code status report, the Director's gap pass and ranking, and the epic it plans.
+- [Run 2, sped up 8x](https://youtu.be/USGO1s9Bbm8): epic #174 from `todo` to the pull request: agents write code and specs, Unity builds the prefabs in batch mode, checks, reviews and the designer's call.
+- [In Unity, 34 s](https://youtu.be/bL-P8gceRUA): the result in the editor: moving the `Bay2` anchor and building the prefabs, the ship follows the anchor.
+
+**Audit and cost analysis:** [`docs/assignment-7/audit.pdf`](docs/assignment-7/audit.pdf) (22 pages: tokens and cost per agent, epic and task, quality, waste, failures, human in the loop, recommendations).
+
+### Integration breakdown
+
+**Target engine:** Unity 6 (6000.4.0f1), URP 2D, built for WebGL and played on itch.io at 1280x720.
+
+**Automated flow.** The designer writes a request; everything up to the pull request runs without a hand on the code:
+
+```mermaid
+flowchart LR
+  R[Request] --> S[Code status report<br>Lead Programmer]
+  S --> G[Gap pass and ranking<br>Director]
+  G --> E[Epic and tasks]
+  E --> A[Agents write code,<br>data and specs]
+  A --> C[Checks in Unity<br>batch mode]
+  C --> V[Review]
+  V --> P[Pull request]
+  P --> M[Designer merges]
+  M --> W[build_webgl.py]
+  W --> I[itch.io]
+```
+
+| Step | What lands in the project |
+|---|---|
+| Code | C# in `Assets/Scripts/` (Logic, Data, UX, one assembly each), with EditMode tests run by Unity in batch mode on every C# task |
+| Data | `Assets/GameData/balance.json` and `content/*.json`, imported as TextAssets and held by `GameData.asset`, which `StationView` references, so they work in the browser |
+| Prefabs | Agents write `Assets/Prefabs/UX/*.spec.json`; `PrefabSpecBuilder.BuildAll` (Unity, batch mode) turns them into prefabs, updates them in place, places them in `Main.unity`, links them to `StationView` and takes screenshots of changed specs for the reviewer |
+| Placement | Ships and empty bays sit at the `Bay1`-`Bay3` anchors of the designer's `Station` prefab; the builder places the instances there |
+| Build | `python agents/checks/build_webgl.py .` builds `Build/WebGL` with the "Web - Desktop - Release" profile |
+
+**What stays with the designer:** merging, the `Station` art and anchors in `Assets/Prefabs/World/`, settings in the build profile, and uploading the zip to itch.io. Layout tweaks made in the scene go back into the specs with **Tools > Good Enough Repairs > Save layout to specs**, so the next build keeps them.
+
+### Gap detection from the code
+
+The Assignment 5 review noted that gap detection read the board, not the code. Now, before each gap pass, the **Lead Programmer** reads the code (read only) and reports every production-plan feature as done, partial or missing, with the files and tests as evidence. The Director plans from that report: the code decides, and every gap quotes its evidence. One report per commit of main, posted on the request. Example: request [#173](https://github.com/duke-nickam/good-enough-repairs/issues/173), whose report found the ships still placed by pixel rectangles and led to epics #174 and #175.
+
+### Since Assignment 5
+
+Epics #59 (day cycle), #106-#108 (ships in all bays, texts from `ui_text.json`, warning dialogs), #123-#125 (builder in place, no diff, changed screenshots only), #140-#142 (data that loads in WebGL, frame size, one-command build) and #174-#175 (bay anchors). 86 tasks so far, 71 done, about 22.9M tokens.
 
 Author: Nikola Bulog - ELVTR AI Game Development course.
