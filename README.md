@@ -1,5 +1,8 @@
 # Good Enough Repairs
 
+**Play in the browser:** https://dukenickam.itch.io/good-enough-repairs?secret=LWi6cNDbJZTWty465qGczs6kF0
+Open the link (click **Run game** if itch.io shows it); no install, no account. Ships dock with weak parts: drag a part from one ship to another (or to the inventory) when it meets the other ship's "Needs" level, buy a new part only when nothing on screen fits, and release each repaired ship for its payment. Keep the credits above zero at the end of each day.
+
 A 2D management / repair puzzle game made in **Unity 6 (URP 2D)**. You are the space mechanic who keeps fighters and freighters flying. Ships dock with weak parts, and the winning move is not to buy new parts but to **swap** them: a fighter's 65% engine fails the fighter's 70% level, yet it is good enough for a freighter. Survive 7 days without going bankrupt.
 
 Game design: [the GDD](docs/Good%20Enough%20Repairs%20-%20GDD.md). MVP cut order and checkpoints: [`docs/production-plan.md`](docs/production-plan.md).
@@ -174,7 +177,7 @@ The first seed run stalled at 89. From round 3 the lines followed every rule, bu
 
 ## Assignment 7: the pipeline in the engine
 
-**Play:** the WebGL build on itch.io, in the browser; the link is in the submission.
+**Play:** the WebGL build on itch.io, linked at the top of this README.
 
 **Pipeline run (videos):**
 
@@ -213,6 +216,34 @@ flowchart LR
 | Build | `python agents/checks/build_webgl.py .` builds `Build/WebGL` with the "Web - Desktop - Release" profile |
 
 **What stays with the designer:** merging, the `Station` art and anchors in `Assets/Prefabs/World/`, settings in the build profile, and uploading the zip to itch.io. Layout tweaks made in the scene go back into the specs with **Tools > Good Enough Repairs > Save layout to specs**, so the next build keeps them.
+
+### Pipeline audit
+
+The full audit is the 22-page PDF above; this is the short version.
+
+**What the pipeline produced, all in the playable build:** the game code in `Assets/Scripts/` (bays, ships and parts, inventory and bin, buy and release with the penalty fill, the day cycle with credits, upkeep, bankruptcy, end-of-day summary and run end) with 174 EditMode tests; the economy in `balance.json` (Economy Balancer, tuned with the simulation); every player text in `ui_text.json` and the mechanic's lines (UX Designer, the warning lines through the style loop); the prefabs `ShipInBay`, `EmptyBay`, `InventoryPanel`, `WarningDialog`, `CreditsDisplay` and `DaySummary`, built by Unity from the Technical Artist's specs and placed in `Main.unity`; and the one-command WebGL build.
+
+**Manual steps left, and how to remove them:**
+
+| Step | To remove it |
+|---|---|
+| The designer starts each plan (`todo`) and merges each pull request | Kept on purpose, as in a studio; `autoapprove_tasks` and `director_autoplan` already exist for unattended runs, and auto-merge after a passing review would close the loop |
+| Zip `Build/WebGL` and upload to itch.io | itch.io's `butler push` at the end of `build_webgl.py`: one command, no browser |
+| The `Station` art and its `Bay1`-`Bay3` anchors (`Prefabs/World/`), the Web build profile settings | A Technical Artist spec for the station, and the profile set by the build script; both are one-time |
+| Hand fixes when no check sees the bug (the dialog's Buy and Cancel were never clickable) | Play mode tests that click the UI, written by the QA Automation Engineer |
+| Accepting a task when two rules conflict (#178: a screenshot the builder cannot take) | Let the reviewer force a fresh screenshot |
+
+**One architectural decision to change.** Every agent call is a fresh `claude -p` session with its whole prompt, so the prompt cache is written on every call and almost never read: 83% of the split task tokens are cache writes, 1.7% cache reads. **Alternative:** call the API (or the Agent SDK) directly with one stable prefix per role, the role, the rules and the GDD sections, marked with `cache_control`, and the card and files after it; a task's tries, self-checks and review then reuse the prefix. With the same work, the cost of those calls drops by up to 59% (about 50 to 21 USD).
+
+**Cost.** Nov 8-29, 2026: 22.9M tokens, **about 87 USD at API prices** (Opus 5.5, Sonnet 5.5 and Haiku 5.5 list prices; counted from the token totals the runner posts on every card). It was paid through a Claude subscription, not the API. **Most expensive step:** the Technical Artist's spec tasks, Sonnet, reviewed from Unity screenshots: 12 tasks, 6.5M tokens (35% of all task tokens), and one task, #115 (text keys in three specs), used 2.05M alone, in 10 tries. **Sustainable for a solo developer or small team: yes.** About 1.2 USD per finished task (planned, built, tested and reviewed), and all of it ran inside a fixed monthly subscription; the real limit was the subscription's usage cap, which stopped the board for days once (Nov 20).
+
+**Mid-project cost reduction: the style loop's Evaluator (Assignment 6).**
+
+| | Before | After |
+|---|---|---|
+| Approach | The rules "underpaid and resourceful" and "rugged, kept station" were read as quotas: every line had to show the station, so the Refiner kept packing benches and panels into lines | Both rules say they are limits (a line that does not show the station follows them), and the Evaluator never asks for more than a rule requires |
+| Result on the same bad seed | 5 rounds, stopped at 89/100 without meeting the bar | 3 rounds, 91/100 |
+| Tokens | 76k | 42k (45% fewer) |
 
 ### Gap detection from the code
 
