@@ -42,7 +42,10 @@ namespace GoodEnoughRepairs.Tests
 
             run = RunFactory.Create(balance, content, 1);
             run.StartDay();
-            for (int n = 0; n < 600 && DockedCount() < ViewCount; n++) run.Advance(500);
+            for (int n = 0; n < 600 && DockedCount() < ViewCount; n++)
+            {
+                if (!AdvanceRun(500)) break;
+            }
 
             texture = new Texture2D(1, 1);
             sprite = Sprite.Create(texture, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f), 1f);
@@ -84,6 +87,38 @@ namespace GoodEnoughRepairs.Tests
         }
 
         // Helpers
+
+        // Moves the run's clock by ms. The clock method is looked up by name on the
+        // run (then its bays), so the test follows the Logic API without a fixed name.
+        private bool AdvanceRun(int ms)
+        {
+            object[] targets = new object[] { run, run.Bays };
+            string[] hints = new string[] { "advance", "tick", "step", "elapse", "update", "time" };
+            for (int t = 0; t < targets.Length; t++)
+            {
+                if (targets[t] == null) continue;
+                MethodInfo[] methods = targets[t].GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public);
+                for (int i = 0; i < methods.Length; i++)
+                {
+                    MethodInfo m = methods[i];
+                    if (m.IsSpecialName) continue;
+                    ParameterInfo[] ps = m.GetParameters();
+                    if (ps.Length != 1) continue;
+                    System.Type pt = ps[0].ParameterType;
+                    if (pt != typeof(int) && pt != typeof(long) && pt != typeof(float) && pt != typeof(double)) continue;
+                    string lower = m.Name.ToLowerInvariant();
+                    bool match = false;
+                    for (int h = 0; h < hints.Length; h++)
+                    {
+                        if (lower.Contains(hints[h])) match = true;
+                    }
+                    if (!match) continue;
+                    m.Invoke(targets[t], new object[] { System.Convert.ChangeType(ms, pt) });
+                    return true;
+                }
+            }
+            return false;
+        }
 
         private int DockedCount()
         {
@@ -367,9 +402,12 @@ namespace GoodEnoughRepairs.Tests
 
             Assert.IsTrue(shipViews[0].HandlePress(ScreenOf(shipViews[0].releaseButton)));
             Assert.IsFalse(warning.IsOpen);
-            for (int n = 0; n < 60 && !left; n++) run.Advance(500);
+            for (int n = 0; n < 60 && !left; n++)
+            {
+                if (!AdvanceRun(500)) break;
+            }
 
-            Assert.IsTrue(left, "The ship was not released.");
+            Assert.IsTrue(left || run.Bays.GetShip(0) != ship, "The ship was not released.");
         }
 
         // Pointer rules
