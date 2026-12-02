@@ -155,7 +155,8 @@ What I will not do: <what is left for other tasks>
 Decisions: <choices that change the game, e.g. an edge case the GDD does not mention; code choices are yours to
 make by docs/crew/ and are not listed>
 Files: <the files you will write; if the task cannot be done without a file the card does not list, name it
-and say why in one line, e.g. "also StationView.cs: it creates the shared inventory">
+and say why in one line, e.g. "also StationView.cs: it creates the shared inventory". Name an existing file by its
+exact path, only after you have read it; write "(new)" after a file that does not exist yet. Never guess a name>
 Questions: <numbered, only about the game, or "none">
 Keep it short: half a page at most."""
 
@@ -168,7 +169,8 @@ NOTE_REVIEW_FORMAT = """Reply with one JSON object only, no other text:
  "add_files": ["<only with approve: a file the note must also write that the card does not list>"]}
 approve: the note builds what the task asks, within the GDD and its scope, and you answered all its questions.
 add_files: approve a file the card lacks only when the task cannot be done without it and it stays in the task's
-scope; the runner adds it to the card. A file outside the task's scope is a reason to revise, not to add.
+scope; the runner adds it to the card. A file outside the task's scope is a reason to revise, not to add. Add only
+an exact path the note says it read, or one it marks "(new)"; a guessed name is a reason to revise.
 revise: the note is wrong or out of scope; the Programmer writes it again with your issues.
 ask: a question only the designer can decide is still open. Never send the designer a question the GDD,
 docs/crew/ or the task already answers, and never a question about code."""
@@ -309,7 +311,7 @@ def validate_plan(plan, repo_files):
             if not files:
                 p.append(f"{k}: needs at least one file to write")
             for f in files:
-                p += [f"{k}: {x}" for x in file_rule_problems(f)]
+                p += [f"{k}: {x}" for x in file_rule_problems(f) + new_file_problems(f, repo_files)]
                 if f.startswith("Assets/") and f not in (repo_files or ()) and \
                         any(x.endswith(".asmdef") for x in repo_files or ()):  # new file: one new folder level at most
                     parent = f.rsplit("/", 1)[0] if "/" in f else ""
@@ -370,9 +372,21 @@ def file_rule_problems(f):
     return []
 
 
-def added_file_problems(agent, reviewer, path, other_open_files):
+def new_file_problems(f, repo_files):
+    """A new file that duplicates an existing one: a second .asmdef in a folder stops the whole Unity compile."""
+    if not f.endswith(".asmdef") or not repo_files or f in repo_files:
+        return []
+    folder = f.rsplit("/", 1)[0] if "/" in f else ""
+    same = sorted(x for x in repo_files if x.endswith(".asmdef") and (x.rsplit("/", 1)[0] if "/" in x else "") == folder)
+    if same:
+        return [f"{f} is a new assembly definition, but its folder already has {same[0]}: one folder holds one "
+                "assembly, so change that file instead"]
+    return []
+
+
+def added_file_problems(agent, reviewer, path, other_open_files, repo_files=None):
     """Why a file from an approved design note may not join the task's card (empty = it may)."""
-    p = file_rule_problems(path)
+    p = file_rule_problems(path) + new_file_problems(path, repo_files)
     if is_code(path) and agent not in CODE_WRITERS:
         p.append(f"{path}: only the programmer or the qa_automation_engineer writes code")
     if is_code(path) and reviewer != "lead_programmer":

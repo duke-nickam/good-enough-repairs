@@ -894,7 +894,8 @@ class Runner:
             c = self.card(i.number) if i.kind == "task" and i.state == "OPEN" and i.number != n else None
             for f in (c.files if c else []):
                 others[f] = f"#{i.number}"
-        problems = [x for f in wanted for x in added_file_problems(card.agent, card.reviewer, f, others)]
+        repo = set(self.ws.list_files().splitlines())
+        problems = [x for f in wanted for x in added_file_problems(card.agent, card.reviewer, f, others, repo)]
         if problems or not wanted:
             return [], problems
         body = self.board.issue(n).body
