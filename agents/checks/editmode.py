@@ -9,6 +9,7 @@ Exit 0 when all tests pass (and at least one ran), exit 1 otherwise.
 """
 
 import os
+import re
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
@@ -71,6 +72,26 @@ def distinct_compile_errors(log_lines):
     return errors
 
 
+# Unity errors without a CS code, e.g. two assembly definitions in one folder or an unresolved reference.
+UNITY_ERROR = re.compile(r"\berror\b|exception|already exists|assembly definition|\.asmdef|compilation failed|"
+                         r"could not be found|is missing", re.IGNORECASE)
+
+
+def distinct_unity_errors(log_lines, limit=25):
+    """Return distinct log lines that look like errors, in log order, at most limit."""
+    seen = set()
+    errors = []
+    for line in log_lines:
+        text = line.strip()
+        if not text or text in seen or not UNITY_ERROR.search(text):
+            continue
+        seen.add(text)
+        errors.append(text)
+        if len(errors) >= limit:
+            break
+    return errors
+
+
 def main(argv):
     if len(argv) != 2:
         return fail("usage: python agents/checks/editmode.py <unity project path>")
@@ -111,6 +132,12 @@ def main(argv):
             return fail("Unity wrote no log and no results (exit code %d). Log: %s" % (exit_code, log_path))
         tail = [l.strip() for l in log_lines[-5:] if l.strip()]
         print("FAIL: no results file written (Unity exit code %d). Log: %s" % (exit_code, ascii_text(log_path)))
+        errors = [e for e in distinct_unity_errors(log_lines) if e not in tail]
+        if errors:
+            print("Error lines in the log:")
+            for line in errors:
+                print("  " + ascii_text(line))
+            print("Last lines:")
         for line in tail:
             print("  " + ascii_text(line))
         return 1
