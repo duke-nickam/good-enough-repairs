@@ -143,6 +143,7 @@ namespace GoodEnoughRepairs
     /// slotAreas are the five part slots as drag handles and drop targets, in the
     /// same order. The drag itself is run by InventoryView.
     /// </summary>
+    // Order -100 runs after InventoryView (-110): the drag-before-click rule needs it.
     [DefaultExecutionOrder(-100)]
     public sealed class ShipView : MonoBehaviour
     {

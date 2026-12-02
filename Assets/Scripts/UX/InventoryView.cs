@@ -46,6 +46,7 @@ namespace GoodEnoughRepairs
     /// Bar marks: a mark is placed at fill X + full fill scale X * level / 100, so
     /// the bar sprite must be 1 world unit wide at scale 1 (like the ship bars).
     /// </summary>
+    // Order -110 runs before ShipView (-100): the drag-before-click rule needs it.
     [DefaultExecutionOrder(-110)]
     public sealed class InventoryView : MonoBehaviour
     {
@@ -76,7 +77,7 @@ namespace GoodEnoughRepairs
         private static InventorySlotRefs[] MakeSlots()
         {
             InventorySlotRefs[] result = new InventorySlotRefs[GameRules.InventorySlots];
-            for (int i = 0; i < result.Length; i++) result[i] = new InventorySlotRefs();
+            for (int n = 0; n < result.Length; n++) result[n] = new InventorySlotRefs();
             return result;
         }
 
