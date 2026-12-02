@@ -1,0 +1,19 @@
+{
+    "name": "GoodEnoughRepairs.UX",
+    "rootNamespace": "GoodEnoughRepairs",
+    "references": [
+        "GoodEnoughRepairs.Logic",
+        "GoodEnoughRepairs.Data",
+        "Unity.InputSystem",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -42,37 +42,21 @@ namespace GoodEnoughRepairs
     }
 
     /// <summary>
-    /// Helpers that connect sprites on screen with IMGUI: the pointer in world
-    /// space, and a sprite's rectangle in IMGUI space (for text drawn over it).
+    /// Helper that connects the pointer with the sprites on screen: it turns a
+    /// screen position (pixels, origin at the bottom left, as the Input System
+    /// gives it) into a world point.
     /// </summary>
     public static class SpriteScreen
     {
-        /// <summary>World point under an IMGUI mouse position. False without a camera.</summary>
-        public static bool TryWorld(Vector2 guiPoint, out Vector3 world)
+        /// <summary>World point under a screen position. False without a main camera.</summary>
+        public static bool TryScreenToWorld(Vector2 screenPoint, out Vector3 world)
         {
             world = Vector3.zero;
             Camera cam = Camera.main;
             if (cam == null) return false;
             float depth = Mathf.Abs(cam.transform.position.z);
-            world = cam.ScreenToWorldPoint(new Vector3(guiPoint.x, Screen.height - guiPoint.y, depth));
+            world = cam.ScreenToWorldPoint(new Vector3(screenPoint.x, screenPoint.y, depth));
             world.z = 0f;
-            return true;
-        }
-
-        /// <summary>The sprite's bounds as an IMGUI rectangle. False when it cannot be shown.</summary>
-        public static bool TryRect(SpriteRenderer sr, out Rect rect)
-        {
-            rect = new Rect();
-            Camera cam = Camera.main;
-            if (cam == null || sr == null || sr.sprite == null || !sr.gameObject.activeInHierarchy) return false;
-            Bounds b = sr.bounds;
-            Vector3 a = cam.WorldToScreenPoint(b.min);
-            Vector3 c = cam.WorldToScreenPoint(b.max);
-            float xMin = Mathf.Min(a.x, c.x);
-            float xMax = Mathf.Max(a.x, c.x);
-            float yMin = Mathf.Min(a.y, c.y);
-            float yMax = Mathf.Max(a.y, c.y);
-            rect = new Rect(xMin, Screen.height - yMax, xMax - xMin, yMax - yMin);
             return true;
         }
     }
@@ -144,8 +128,13 @@ namespace GoodEnoughRepairs
     /// buy buttons are active when the #101 buy preview says CanBuy, and a click
     /// asks the WarningView to show the warning.
     ///
-    /// All words come from ui_text.json. Text elements on the prefab (TextKeyView)
-    /// get their numbers from here; a label with no text element is drawn with OnGUI.
+    /// Clicks come from the Input System (the primary pointer, so touch works too).
+    /// HandlePress takes a screen position, so tests can call it without a device.
+    /// A press is ignored while a warning dialog is open, and when it has started
+    /// a drag in the inventory view.
+    ///
+    /// All words come from ui_text.json, shown in text elements on the prefab
+    /// (TextKeyView). This view sets their numbers.
     ///
     /// Each bar fill is a SpriteRenderer whose sprite pivot is on the left edge.
     /// Its X scale at start is the full bar (100%); Show scales it to the part's
@@ -189,7 +178,7 @@ namespace GoodEnoughRepairs
         [Tooltip("Five text elements for the buy buttons, same order. Key buy_button, {0} is the price.")]
         public TextKeyView[] buyTexts = new TextKeyView[GameRules.PartSlotsPerShip];
 
-        [Tooltip("Text on the release button (key release_button). Without it the label is drawn with OnGUI.")]
+        [Tooltip("Text on the release button (key release_button).")]
         public TextKeyView releaseText;
 
         [Tooltip("Ship type name. This view sets its key (type_fighter or type_freighter).")]
@@ -210,16 +199,9 @@ namespace GoodEnoughRepairs
         private Vector3[] fullScales;
         private BuyRelease buyRelease;
         private WarningView warning;
-        private ContentData content;
-        private GUIStyle labelStyle;
 
         /// <summary>The ship shown now, or null for an empty bay.</summary>
         public Ship CurrentShip { get; private set; }
-
-        private ContentData Content
-        {
-            get { return content ?? TextKeyView.Shared; }
-        }
 
         private void OnEnable()
         {
@@ -241,20 +223,25 @@ namespace GoodEnoughRepairs
         }
 
         /// <summary>
-        /// Like Bind, and also sets the text. With null content the shared text of
-        /// TextKeyView is used.
+        /// Like Bind. The content parameter is kept for callers: the text elements
+        /// read the shared content of TextKeyView.
         /// </summary>
         public void Bind(BuyRelease commands, WarningView warningView, ContentData contentData)
         {
             buyRelease = commands;
             warning = warningView;
-            content = contentData;
             RefreshButtons();
         }
 
         private void Update()
         {
             RefreshButtons();
+
+            UnityEngine.InputSystem.Pointer pointer = UnityEngine.InputSystem.Pointer.current;
+            if (pointer != null && pointer.press.wasPressedThisFrame)
+            {
+                HandlePress(pointer.position.ReadValue());
+            }
         }
 
         /// <summary>True when the buy button of slot i (PartTypes.All order) is active.</summary>
@@ -296,68 +283,34 @@ namespace GoodEnoughRepairs
             if (requiredText != null) requiredText.SetArgs(ship.RequiredLevel);
         }
 
-        // Clicks come from IMGUI like the drag and drop. This runs early (execution
-        // order), and a used event is not seen by StationView's bay click.
-        private void OnGUI()
+        /// <summary>
+        /// A press at a screen position (pixels, origin bottom left). Returns true
+        /// when it hit a buy or release button. Does nothing while a warning is
+        /// open, or when the press started a drag in the inventory view. A press on
+        /// an inactive buy button is used up but buys nothing.
+        /// </summary>
+        public bool HandlePress(Vector2 screenPosition)
         {
-            Event e = Event.current;
-            if (e == null || buyRelease == null || CurrentShip == null) return;
+            if (buyRelease == null || CurrentShip == null || warning == null) return false;
+            if (warning.IsOpen || WarningView.AnyOpen || InventoryView.AnyDragging) return false;
 
-            if (e.type == EventType.Repaint)
-            {
-                DrawLabels();
-            }
-            else if (e.type == EventType.MouseDown && e.button == 0)
-            {
-                if (warning == null || warning.IsOpen) return;
-                Vector3 world;
-                if (SpriteScreen.TryWorld(e.mousePosition, out world)) HandleClick(world, e);
-            }
-        }
+            Vector3 world;
+            if (!SpriteScreen.TryScreenToWorld(screenPosition, out world)) return false;
 
-        private void HandleClick(Vector3 world, Event e)
-        {
             int count = buyButtons == null ? 0 : buyButtons.Length;
             for (int i = 0; i < count && i < GameRules.PartSlotsPerShip; i++)
             {
                 if (!DragVisual.Hits(buyButtons[i], world)) continue;
-                e.Use();
                 if (IsBuyActive(i)) warning.RequestBuy(CurrentShip, PartTypes.All[i]);
-                return;
+                return true;
             }
 
             if (DragVisual.Hits(releaseButton, world))
             {
-                e.Use();
                 warning.RequestRelease(CurrentShip);
+                return true;
             }
-        }
-
-        private void DrawLabels()
-        {
-            if (labelStyle == null)
-            {
-                labelStyle = new GUIStyle(GUI.skin.label);
-                labelStyle.alignment = TextAnchor.MiddleCenter;
-            }
-
-            ContentData text = Content;
-            int count = buyButtons == null ? 0 : buyButtons.Length;
-            for (int i = 0; i < count && i < GameRules.PartSlotsPerShip; i++)
-            {
-                // A text element on the prefab shows this label instead.
-                if (buyTexts != null && i < buyTexts.Length && buyTexts[i] != null) continue;
-                Rect r;
-                if (!SpriteScreen.TryRect(buyButtons[i], out r)) continue;
-                BuyPreview p = buyRelease.PreviewBuy(CurrentShip, PartTypes.All[i]);
-                GUI.Label(r, text.Text(UiKeys.BuyButton, p.Price), labelStyle);
-            }
-
-            Rect rr;
-            if (releaseText == null && SpriteScreen.TryRect(releaseButton, out rr))
-            {
-                GUI.Label(rr, text.Text(UiKeys.ReleaseButton), labelStyle);
-            }
+            return false;
         }
 
         /// <summary>Index (PartTypes.All order) of the slot under a world point, or -1.</summary>
@@ -508,100 +461,6 @@ namespace GoodEnoughRepairs
             {
                 fullScales[i] = barFills[i] == null ? Vector3.one : barFills[i].transform.localScale;
             }
-        }
-    }
-
-    /// <summary>
-    /// The open ship view drawn with OnGUI: five part slots, each with a condition
-    /// bar, and a release button. Drawn over its bay. It reads the Ship it was
-    /// given and decides nothing. All words come from ui_text.json.
-    /// </summary>
-    public sealed class ShipPanel
-    {
-        public const float Width = 260f;
-        public const float Height = 240f;
-        public const float Pad = 8f;
-
-        private const float HeaderHeight = 34f;
-        private const float RowHeight = 34f;
-        private const float ButtonHeight = 26f;
-
-        private readonly Ship ship;
-        private readonly int surplusMargin;
-        private readonly ContentData content;
-
-        public ShipPanel(Ship ship, int surplusMargin, ContentData content)
-        {
-            this.ship = ship;
-            this.surplusMargin = surplusMargin;
-            this.content = content ?? TextKeyView.Shared;
-        }
-
-        public Ship Ship
-        {
-            get { return ship; }
-        }
-
-        /// <summary>Draws the view in rect. Returns true when the release button was clicked.</summary>
-        public bool Draw(Rect rect)
-        {
-            DrawPanel(rect);
-
-            float x = rect.x + Pad;
-            float w = rect.width - 2f * Pad;
-            GUI.Label(new Rect(x, rect.y + Pad, w, 18f),
-                ShipTypeName(content, ship.Type) + " " + content.Text(UiKeys.Needs, ship.RequiredLevel));
-
-            PartType[] types = PartTypes.All;
-            float y = rect.y + HeaderHeight;
-            for (int i = 0; i < types.Length; i++)
-            {
-                PartType type = types[i];
-                Part part = ship.GetPart(type);
-                string value = part == null ? content.Text(UiKeys.PartEmpty) : part.Condition.ToString();
-                GUI.Label(new Rect(x, y, w, 16f), PartName(content, type) + "  " + value);
-                DrawBar(new Rect(x, y + 17f, w, 10f),
-                    part == null ? 0 : part.Condition,
-                    BarColors.ColorFor(part, ship.RequiredLevel, surplusMargin),
-                    ship.RequiredLevel);
-                y += RowHeight;
-            }
-
-            return GUI.Button(new Rect(x, y + 2f, w, ButtonHeight), content.Text(UiKeys.ReleaseButton));
-        }
-
-        /// <summary>Draws a bar filled to percent (0-100), with a marker at the required level.</summary>
-        public static void DrawBar(Rect rect, int percent, Color fill, int requiredLevel)
-        {
-            float fillWidth = rect.width * Mathf.Clamp01(percent / (float)Part.MaxCondition);
-            GUI.color = BarColors.Track;
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = fill;
-            GUI.DrawTexture(new Rect(rect.x, rect.y, fillWidth, rect.height), Texture2D.whiteTexture);
-            GUI.color = BarColors.Marker;
-            float markerX = rect.x + rect.width * Mathf.Clamp01(requiredLevel / (float)Part.MaxCondition);
-            GUI.DrawTexture(new Rect(markerX - 1f, rect.y - 2f, 2f, rect.height + 4f), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-        }
-
-        /// <summary>Draws a plain panel background.</summary>
-        public static void DrawPanel(Rect rect)
-        {
-            GUI.color = BarColors.Panel;
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = Color.white;
-        }
-
-        /// <summary>Name of a ship type, from ui_text.json.</summary>
-        public static string ShipTypeName(ContentData content, ShipType type)
-        {
-            return (content ?? TextKeyView.Shared).Text(UiKeys.ShipTypeKey(type));
-        }
-
-        /// <summary>Name of a part type, from ui_text.json.</summary>
-        public static string PartName(ContentData content, PartType type)
-        {
-            return (content ?? TextKeyView.Shared).Text(UiKeys.PartKey(type));
         }
     }
 }

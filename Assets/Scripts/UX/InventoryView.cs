@@ -33,6 +33,11 @@ namespace GoodEnoughRepairs
     /// dragged from an inventory slot or from a ship slot (ShipView.slotAreas) to a
     /// ship slot, an inventory slot, the panel (first free slot) or the bin.
     ///
+    /// The pointer is read in Update through the Input System (Pointer.current, so
+    /// mouse and touch both work; only the primary pointer counts). PointerDown,
+    /// PointerDrag and PointerUp take a screen position, so tests can call them
+    /// without a device. A press is ignored while a warning dialog is open.
+    ///
     /// It holds no rules and no copy of the state. A drop calls PartMoves.Move or
     /// PartMoves.Bin. A refused move changes nothing, and the dragged sprite
     /// snaps back to where it was. The panel redraws on the PartMoved and
@@ -41,9 +46,17 @@ namespace GoodEnoughRepairs
     /// Bar marks: a mark is placed at fill X + full fill scale X * level / 100, so
     /// the bar sprite must be 1 world unit wide at scale 1 (like the ship bars).
     /// </summary>
-    [DefaultExecutionOrder(-100)]
+    [DefaultExecutionOrder(-110)]
     public sealed class InventoryView : MonoBehaviour
     {
+        private static InventoryView draggingView;
+
+        /// <summary>True while any inventory view has a part in a drag.</summary>
+        public static bool AnyDragging
+        {
+            get { return draggingView != null; }
+        }
+
         [Tooltip("One entry per inventory slot (10), in slot order.")]
         public InventorySlotRefs[] slots = MakeSlots();
 
@@ -58,7 +71,7 @@ namespace GoodEnoughRepairs
         private int fighterLevel;
         private Vector3[] fullScales;
         private DragVisual drag;
-        private PartSlot dragFrom;
+        private PartSlot dragSource;
 
         private static InventorySlotRefs[] MakeSlots()
         {
@@ -167,6 +180,7 @@ namespace GoodEnoughRepairs
 
         private void OnDestroy()
         {
+            CancelDrag();
             if (moves == null) return;
             moves.PartMoved -= OnMoved;
             moves.PartBinned -= OnBinned;
@@ -177,35 +191,71 @@ namespace GoodEnoughRepairs
             CancelDrag();
         }
 
-        // Drag and drop. Mouse events come from IMGUI, which works with any input
-        // backend. This runs before StationView's OnGUI (execution order), so a
-        // click on a part handle is used here first.
-        private void OnGUI()
+        // Reads the primary pointer. Down starts a drag, holding moves the part,
+        // and letting go drops it.
+        private void Update()
         {
-            Event e = Event.current;
-            if (moves == null || e == null) return;
+            if (moves == null) return;
+            UnityEngine.InputSystem.Pointer pointer = UnityEngine.InputSystem.Pointer.current;
+            if (pointer == null) return;
 
-            if (e.type == EventType.MouseDown && e.button == 0 && drag == null)
+            Vector2 position = pointer.position.ReadValue();
+            if (drag == null)
             {
-                Vector3 world;
-                if (TryWorld(e.mousePosition, out world)) TryBeginDrag(world, e);
+                if (pointer.press.wasPressedThisFrame) PointerDown(position);
             }
-            else if (drag != null && e.type == EventType.MouseDrag)
+            else if (pointer.press.isPressed)
             {
-                Vector3 world;
-                if (TryWorld(e.mousePosition, out world)) drag.MoveTo(world);
-                e.Use();
+                PointerDrag(position);
             }
-            else if (drag != null && e.type == EventType.MouseUp && e.button == 0)
+            else
             {
-                Vector3 world;
-                bool ok = TryWorld(e.mousePosition, out world);
-                Drop(ok, world);
-                e.Use();
+                PointerUp(position);
             }
         }
 
-        private void TryBeginDrag(Vector3 world, Event e)
+        /// <summary>
+        /// The pointer went down at a screen position (pixels, origin bottom left).
+        /// Starts a drag when a part handle is under it (ship slots first, then
+        /// inventory slots). Returns true when a drag started. Ignored while a
+        /// warning is open or a drag is already on.
+        /// </summary>
+        public bool PointerDown(Vector2 screenPosition)
+        {
+            if (moves == null || drag != null || WarningView.AnyOpen) return false;
+            Vector3 world;
+            if (!SpriteScreen.TryScreenToWorld(screenPosition, out world)) return false;
+            return TryBeginDrag(world);
+        }
+
+        /// <summary>The pointer moved while held. Moves the dragged sprite.</summary>
+        public void PointerDrag(Vector2 screenPosition)
+        {
+            if (drag == null) return;
+            Vector3 world;
+            if (SpriteScreen.TryScreenToWorld(screenPosition, out world)) drag.MoveTo(world);
+        }
+
+        /// <summary>
+        /// The pointer went up at a screen position. Drops the part: on the bin it
+        /// is binned, on a slot or the panel it is moved, anywhere else (or when the
+        /// move is refused) it snaps back.
+        /// </summary>
+        public void PointerUp(Vector2 screenPosition)
+        {
+            if (drag == null) return;
+            Vector3 world;
+            bool known = SpriteScreen.TryScreenToWorld(screenPosition, out world);
+            Drop(known, world);
+        }
+
+        /// <summary>Ends a drag at once and puts the sprite back. Nothing is moved.</summary>
+        public void PointerCancel()
+        {
+            CancelDrag();
+        }
+
+        private bool TryBeginDrag(Vector3 world)
         {
             // Ship slots first.
             for (int v = 0; v < ShipView.Active.Count; v++)
@@ -213,13 +263,12 @@ namespace GoodEnoughRepairs
                 ShipView view = ShipView.Active[v];
                 Ship ship = view.CurrentShip;
                 if (ship == null) continue;
-                int i = view.SlotAt(world);
-                if (i < 0) continue;
-                PartType type = PartTypes.All[i];
+                int shipSlot = view.SlotAt(world);
+                if (shipSlot < 0) continue;
+                PartType type = PartTypes.All[shipSlot];
                 if (ship.GetPart(type) == null) continue;
-                Begin(PartSlot.OnShip(ship, type), view.slotAreas[i].transform, world);
-                e.Use();
-                return;
+                Begin(PartSlot.OnShip(ship, type), view.slotAreas[shipSlot].transform, world);
+                return true;
             }
 
             // Then inventory slots.
@@ -231,33 +280,34 @@ namespace GoodEnoughRepairs
                 if (moves.Inventory.GetPart(i) == null) continue;
                 Transform handle = s.dragRoot != null ? s.dragRoot : s.area.transform;
                 Begin(PartSlot.InInventory(i), handle, world);
-                e.Use();
-                return;
+                return true;
             }
+            return false;
         }
 
-        private void Begin(PartSlot from, Transform handle, Vector3 world)
+        private void Begin(PartSlot source, Transform handle, Vector3 world)
         {
-            dragFrom = from;
+            dragSource = source;
             drag = new DragVisual(handle, world);
+            draggingView = this;
         }
 
         private void Drop(bool pointerKnown, Vector3 world)
         {
-            PartSlot from = dragFrom;
+            PartSlot source = dragSource;
             // The dragged sprite goes home first. If the move works, the views
             // redraw from the events. If it is refused, it is already back.
             CancelDrag();
-            if (!pointerKnown || from == null) return;
+            if (!pointerKnown || source == null) return;
 
             if (DragVisual.Hits(binArea, world))
             {
-                moves.Bin(from);
+                moves.Bin(source);
                 return;
             }
 
-            PartSlot to = FindTarget(world);
-            if (to != null) moves.Move(from, to);
+            PartSlot target = FindTarget(world);
+            if (target != null) moves.Move(source, target);
         }
 
         private PartSlot FindTarget(Vector3 world)
@@ -267,8 +317,8 @@ namespace GoodEnoughRepairs
                 ShipView view = ShipView.Active[v];
                 Ship ship = view.CurrentShip;
                 if (ship == null) continue;
-                int i = view.SlotAt(world);
-                if (i >= 0) return PartSlot.OnShip(ship, PartTypes.All[i]);
+                int shipSlot = view.SlotAt(world);
+                if (shipSlot >= 0) return PartSlot.OnShip(ship, PartTypes.All[shipSlot]);
             }
 
             int count = slots == null ? 0 : slots.Length;
@@ -286,18 +336,8 @@ namespace GoodEnoughRepairs
         {
             if (drag != null) drag.End();
             drag = null;
-            dragFrom = null;
-        }
-
-        private static bool TryWorld(Vector2 guiPoint, out Vector3 world)
-        {
-            world = Vector3.zero;
-            Camera cam = Camera.main;
-            if (cam == null) return false;
-            float depth = Mathf.Abs(cam.transform.position.z);
-            world = cam.ScreenToWorldPoint(new Vector3(guiPoint.x, Screen.height - guiPoint.y, depth));
-            world.z = 0f;
-            return true;
+            dragSource = null;
+            if (draggingView == this) draggingView = null;
         }
     }
 }
