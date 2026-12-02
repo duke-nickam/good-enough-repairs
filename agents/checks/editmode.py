@@ -13,8 +13,8 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
-from unity_common import (ascii_text, fail, find_unity, project_error, read_log,
-                          report_compile_errors, run_unity)
+from unity_common import (COMPILE_ERROR, ascii_text, fail, find_unity, project_error,
+                          read_log, run_unity)
 
 
 def read_counts(results_path):
@@ -56,6 +56,21 @@ def failed_names(results_path, limit=10):
     return names
 
 
+def distinct_compile_errors(log_lines):
+    """Return every distinct 'error CS' line from the log, in log order."""
+    seen = set()
+    errors = []
+    for line in log_lines:
+        if not COMPILE_ERROR.search(line):
+            continue
+        text = line.strip()
+        if text in seen:
+            continue
+        seen.add(text)
+        errors.append(text)
+    return errors
+
+
 def main(argv):
     if len(argv) != 2:
         return fail("usage: python agents/checks/editmode.py <unity project path>")
@@ -84,8 +99,11 @@ def main(argv):
 
     log_lines = read_log(log_path)
 
-    if report_compile_errors(log_lines, log_path):
-        return 1
+    compile_errors = distinct_compile_errors(log_lines)
+    if compile_errors:
+        for line in compile_errors:
+            print(ascii_text(line))
+        return fail("Scripts have compiler errors. Log: " + log_path)
 
     counts = read_counts(results_path)
     if counts is None:
