@@ -6,11 +6,11 @@ namespace GoodEnoughRepairs
 {
     /// <summary>
     /// The end-of-day panel. It shows Earned, Spent, Upkeep and Balance, with a
-    /// Continue button. When the run is over (bankrupt or the last day) it shows
-    /// the run-over title and a Play again button instead. The state is in
-    /// SummaryPanelState (Logic); this view only shows it and forwards the
-    /// buttons. All words come from ui_text.json through the text elements
-    /// (TextKeyView); this view only sets keys and numbers.
+    /// Continue button. The title names the day that ended. When the run is over
+    /// (bankrupt or the last day) it shows the run-over title and a Play again
+    /// button instead. The state is in SummaryPanelState (Logic); this view only
+    /// shows it and forwards the buttons. All words come from ui_text.json
+    /// through the text elements (TextKeyView); this view only sets keys and numbers.
     /// </summary>
     public sealed class DaySummaryView : MonoBehaviour
     {
@@ -20,6 +20,7 @@ namespace GoodEnoughRepairs
         [Tooltip("Optional. Shown and hidden with the panel, blocks clicks behind it.")]
         public GameObject clickBlocker;
 
+        [Tooltip("Title. The view sets its key and, for the day title, {0} is the day that ended.")]
         public TextKeyView titleText;
         [Tooltip("Key summary_earned, {0} is the number.")]
         public TextKeyView earnedText;
@@ -96,7 +97,11 @@ namespace GoodEnoughRepairs
 
             DaySummary shown = state.Shown;
             if (!open || shown == null) return;
-            if (titleText != null) titleText.SetKey(state.TitleKey);
+            if (titleText != null)
+            {
+                titleText.SetKey(state.TitleKey);
+                titleText.SetArgs(shown.Day);
+            }
             if (earnedText != null) earnedText.SetArgs(shown.Earned);
             if (spentText != null) spentText.SetArgs(shown.Spent);
             if (upkeepText != null) upkeepText.SetArgs(shown.Upkeep);

@@ -79,10 +79,10 @@
  *     parent, or added by hand) is removed alone. A rename or a move counts as
  *     remove and add.
  *   - Child order follows the spec order.
- *   - Components: ShipView, InventoryView, WarningView, CreditsView, DaySummaryView,
- *     SpriteRenderer and text (TextMesh and TextKeyView) are removed when the spec
- *     no longer asks for them. Canvas, Image and Button are added when missing but
- *     not removed, so remove the object instead.
+ *   - Components: ShipView, InventoryView, WarningView, CreditsView, DayView,
+ *     DaySummaryView, SpriteRenderer and text (TextMesh and TextKeyView) are
+ *     removed when the spec no longer asks for them. Canvas, Image and Button are
+ *     added when missing but not removed, so remove the object instead.
  *   - Links are set when they differ. A link dropped from the spec is not cleared
  *     unless its target object is removed.
  *   - A spec error stops the build before the prefab is saved.
@@ -135,6 +135,7 @@
  *                        "InventoryView"   the inventory panel with drag and drop
  *                        "WarningView"     the buy and release warning dialog
  *                        "CreditsView"     the credits counter
+ *                        "DayView"         the day label ("Day N of 7")
  *                        "DaySummaryView"  the end-of-day summary panel
  *                        "TextKeyView"     a text element component (not needed
  *                                          when "textKey" is set)
@@ -172,7 +173,8 @@
  *   links[]       sets a reference field on a component to another object:
  *       owner          name of the object that holds the component
  *       component      "ShipView", "InventoryView", "WarningView", "CreditsView",
- *                      "DaySummaryView", "TextKeyView", "SpriteRenderer" or "Transform"
+ *                      "DayView", "DaySummaryView", "TextKeyView", "SpriteRenderer"
+ *                      or "Transform"
  *       field          the serialized field name, for example "body" or "barFills"
  *       index          -1 for a single field (default is 0, so write -1); 0 or more
  *                      for an element of an array field (the array grows if needed)
@@ -189,8 +191,9 @@
  *       stationField   name of the StationView field that gets the instance's
  *                      component, for example "bay1View" (gets the ShipView),
  *                      "inventoryView" (gets the InventoryView), "warningView"
- *                      (gets the WarningView), "creditsView" (gets the CreditsView)
- *                      or "summaryView" (gets the DaySummaryView). A field of type
+ *                      (gets the WarningView), "creditsView" (gets the CreditsView),
+ *                      "dayView" (gets the DayView) or "summaryView" (gets the
+ *                      DaySummaryView). A field of type
  *                      GameObject (for example "bay1Empty") gets the instance's
  *                      object. Empty means do not connect. Not used when "bays"
  *                      is given.
@@ -215,7 +218,8 @@
  *       Placement, option B (used when rectW is 0 and there is no "bays"): worldX,
  *                      worldY, worldScale (worldScale 0 means 1). The prefab origin
  *                      is placed there. Use this for the inventory panel, the
- *                      warning dialog, the credits counter and the day summary.
+ *                      warning dialog, the credits counter, the day label and the
+ *                      day summary.
  *       screenshot     file name of the screenshot, for example "ship_in_bay.png".
  *                      Empty means no screenshot. It is saved in the system temp
  *                      folder under ger_shots, outside the project. It is taken
@@ -243,7 +247,9 @@
  *                      the reference width and height. Text elements (textKey) are
  *                      in the screenshot.
  *                      A prefab with none of those views (for example the empty
- *                      bay box) cannot have a screenshot: leave it out.
+ *                      bay box or the day label) cannot have a screenshot: leave
+ *                      it out. The day label shows in the shots of the other
+ *                      prefabs once placed in the scene.
  *       sampleDialog   only for a WarningView prefab: "release" (default) or "buy".
  *                      Which warning the screenshot shows.
  *       sampleConditions[]   optional. Sets the condition of sample ship parts
@@ -272,13 +278,15 @@
  *     through the run's own StartDay on a copy of the balance with no ships on any
  *     day. The day starts, upkeep from balance.json is charged and the day ends
  *     at once, so the summary opens with the real rules: Earned 0, Spent 0, Upkeep
- *     from balance.json, Balance after upkeep. The panel is open with the title,
- *     all four number lines, the note and the Continue button filled from
- *     ui_text.json. The run-over state (Play again) has no sample.
+ *     from balance.json, Balance after upkeep. The panel is open with the title
+ *     (naming day 1), all four number lines, the note and the Continue button
+ *     filled from ui_text.json. The run-over state (Play again) has no sample.
  *     If the scene has a CreditsView (the credits counter behind the panel), it is
  *     bound to the same run before the day starts, so it reads the run's credits
  *     after the upkeep, the same number as the summary's balance line. A scene
  *     with no CreditsView is fine.
+ *     If the scene has a DayView, it is bound to the same run too, so it reads
+ *     "Day 1 of 7".
  *   The copy of the balance is only used for the sample. Nothing is saved.
  *
  * BAYS: ONE SHIP VIEW IN EACH OF THE THREE BAYS (scene.bays)
@@ -379,6 +387,14 @@
  *                     fills {0} with the run's credits.
  *   Connect it to the station with "stationField": "creditsView".
  *
+ * DAY LABEL (DayView)
+ *   Put "DayView" on the root of its own prefab. Link, with "index": -1:
+ *     dayText         TextKeyView: a text element with key "day_label". The view
+ *                     fills {0} with the run's current day and {1} with the
+ *                     run's total days, and updates when a day starts.
+ *   Connect it to the station with "stationField": "dayView". The prefab has no
+ *   screenshot of its own (leave "screenshot" out).
+ *
  * DAY SUMMARY (DaySummaryView)
  *   Put "DaySummaryView" on the root of its own prefab (not on the hidden panel
  *   object). Fields to link, all with "index": -1:
@@ -386,8 +402,9 @@
  *                     "hidden": true so the prefab is saved closed.
  *     clickBlocker    GameObject, optional: an "Image" object under a "Canvas",
  *                     shown and hidden with the panel.
- *     titleText       TextKeyView: the view sets its key (summary_title,
- *                     run_end_title_win or run_end_title_bankrupt).
+ *     titleText       TextKeyView: the view sets its key (summary_day_title,
+ *                     run_end_title_win or run_end_title_bankrupt) and fills
+ *                     {0} with the day that ended.
  *     earnedText      TextKeyView, key summary_earned, the view fills {0}
  *     spentText       TextKeyView, key summary_spent, the view fills {0}
  *     upkeepText      TextKeyView, key summary_upkeep, the view fills {0}
@@ -1321,6 +1338,7 @@ namespace GoodEnoughRepairs.EditorTools
             if (!Listed(o, "InventoryView")) DestroyIfPresent<InventoryView>(go);
             if (!Listed(o, "WarningView")) DestroyIfPresent<WarningView>(go);
             if (!Listed(o, "CreditsView")) DestroyIfPresent<CreditsView>(go);
+            if (!Listed(o, "DayView")) DestroyIfPresent<DayView>(go);
             if (!Listed(o, "DaySummaryView")) DestroyIfPresent<DaySummaryView>(go);
             if (string.IsNullOrEmpty(o.sprite) && !Listed(o, "SpriteRenderer")) DestroyIfPresent<SpriteRenderer>(go);
 
@@ -1445,6 +1463,9 @@ namespace GoodEnoughRepairs.EditorTools
                 case "CreditsView":
                     if (go.GetComponent<CreditsView>() == null) go.AddComponent<CreditsView>();
                     return;
+                case "DayView":
+                    if (go.GetComponent<DayView>() == null) go.AddComponent<DayView>();
+                    return;
                 case "DaySummaryView":
                     if (go.GetComponent<DaySummaryView>() == null) go.AddComponent<DaySummaryView>();
                     return;
@@ -1487,6 +1508,9 @@ namespace GoodEnoughRepairs.EditorTools
                     break;
                 case "CreditsView":
                     c = go.GetComponent<CreditsView>();
+                    break;
+                case "DayView":
+                    c = go.GetComponent<DayView>();
                     break;
                 case "DaySummaryView":
                     c = go.GetComponent<DaySummaryView>();
@@ -1999,6 +2023,11 @@ namespace GoodEnoughRepairs.EditorTools
                 component = instance.GetComponent<CreditsView>();
                 needed = "CreditsView";
             }
+            else if (propType.Contains("DayView"))
+            {
+                component = instance.GetComponent<DayView>();
+                needed = "DayView";
+            }
             else if (propType.Contains("DaySummaryView"))
             {
                 component = instance.GetComponent<DaySummaryView>();
@@ -2431,6 +2460,11 @@ namespace GoodEnoughRepairs.EditorTools
                 CreditsView sceneCredits = UnityEngine.Object.FindFirstObjectByType<CreditsView>(
                     FindObjectsInactive.Include);
                 if (sceneCredits != null) sceneCredits.Bind(run);
+
+                // The day label (if the scene has one) follows the same run too.
+                DayView sceneDay = UnityEngine.Object.FindFirstObjectByType<DayView>(
+                    FindObjectsInactive.Include);
+                if (sceneDay != null) sceneDay.Bind(run);
 
                 // Bind first, then play a sample day through the run's own rules: the
                 // day ends at once (no ships), and the view opens with the summary.

@@ -66,6 +66,9 @@ namespace GoodEnoughRepairs
         /// <summary>Optional credits counter prefab instance. Shows the run's credits.</summary>
         public CreditsView creditsView;
 
+        /// <summary>Optional day label prefab instance. Shows "Day N of 7" from the run.</summary>
+        public DayView dayView;
+
         /// <summary>Optional end-of-day summary prefab instance.</summary>
         public DaySummaryView summaryView;
 
@@ -143,6 +146,7 @@ namespace GoodEnoughRepairs
                 if (v != null) v.Bind(newRun.Commands, warningView, content);
             }
             if (creditsView != null) creditsView.Bind(newRun);
+            if (dayView != null) dayView.Bind(newRun);
             if (summaryView != null) summaryView.Bind(newRun, OnContinued, OnPlayAgain);
 
             ShowRun(newRun, surplusMargin);
