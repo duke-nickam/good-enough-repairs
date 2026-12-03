@@ -54,6 +54,7 @@ class Card:
     reads: list = field(default_factory=list)
     checks: list = field(default_factory=list)
     depends_on: list = field(default_factory=list)
+    screenshots: list = None  # the pictures the review must see (spec "screenshot" names); None on older cards
 
     def to_markdown(self):
         def refs(nums):
@@ -70,6 +71,7 @@ class Card:
             f"**Files:** {paths(self.files)}",
             f"**Reads:** {paths(self.reads)}",
             f"**Checks:** {paths(self.checks)}",
+            *([f"**Screenshots:** {paths(self.screenshots)}"] if self.screenshots is not None else []),
             "",
             "### What to do",
             "",
@@ -101,6 +103,7 @@ class Card:
             reads=re.findall(r"`([^`]+)`", line("Reads") or ""),
             checks=re.findall(r"`([^`]+)`", line("Checks") or ""),
             depends_on=[int(n) for n in re.findall(r"#(\d+)", line("Depends on") or "")],
+            screenshots=(re.findall(r"`([^`]+)`", line("Screenshots")) if line("Screenshots") is not None else None),
         )
 
 

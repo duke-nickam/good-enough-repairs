@@ -12,6 +12,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 
 from .agents import (AgentError, added_file_problems, code_index, code_status_markdown, validate_code_status, describe_tokens, parse_design_note, parse_work, sum_usage, total_tokens,
                      validate_gaps, validate_plan)
@@ -63,6 +64,24 @@ def alert(settings, kind):
             winsound.Beep(freq, ms)
     except (ImportError, RuntimeError):
         print("\a", end="", flush=True)  # other systems, or no sound device: the terminal bell
+
+
+def spec_shot_name(text):
+    """The "screenshot" file name in a spec's JSON text (it may sit inside the prefab object), or None."""
+    try:
+        stack = [json.loads(text or "")]
+    except ValueError:
+        return None
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            value = node.get("screenshot")
+            if isinstance(value, str) and value.endswith(".png") and "/" not in value and "\\" not in value:
+                return value
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return None
 
 
 class Runner:
@@ -384,7 +403,7 @@ class Runner:
             usages.append(usage)
             if plan.get("type") in ("question", "note"):
                 break
-            problems = validate_plan(plan, set(self.ws.list_files().splitlines()))
+            problems = validate_plan(plan, set(self.ws.list_files().splitlines()), self.screenshot_names())
             if not problems and len(plan.get("epics") or []) != 1:
                 problems = ["the plan must have exactly one epic: the one named above"]
             if not problems:
@@ -455,7 +474,8 @@ class Runner:
             t, n = tasks[k], numbers[k]
             card = Card(agent=t["agent"], reviewer=t["reviewer"], epic=epic_of[k], what=refs(t.get("what", "")),
                         acceptance=[refs(a) for a in t["acceptance"]], files=t["files"], reads=t.get("reads") or [],
-                        checks=t.get("checks") or [], depends_on=[numbers[d] for d in t.get("depends_on") or []])
+                        checks=t.get("checks") or [], depends_on=[numbers[d] for d in t.get("depends_on") or []],
+                        screenshots=list(t.get("screenshots") or []))
             self.board.set_body(n, card.to_markdown())
             self.cards[n] = card
             self.board.add_item(n, status, attempt=0)  # on the board first, so GitHub's auto-add has nothing to do
@@ -767,8 +787,8 @@ class Runner:
         issues = verdict.get("issues") or []
         lines = "\n".join(f"- {i.get('where', '')}: {i.get('problem', '')} Fix: {i.get('fix', '')}" for i in issues)
         approve = verdict.get("verdict") == "approve" and checks_ok
-        if approve:
-            self.remember_shots(shots, n)
+        if approve:  # a picture counts as approved only when this review was asked to judge it
+            self.remember_shots([p for p in shots if pathlib.Path(p).name in (card.screenshots or [])], n)
         if approve and any(p.startswith("docs/crew/") for p in card.files):
             total = self.add_tokens(t, usages)
             self.board.set_status(n, "Needs designer")
@@ -789,6 +809,9 @@ class Runner:
             log(reviewer, f"#{n}: approved, Done ({total:,} tokens)")
         else:
             reason = verdict.get("summary", "")
+            asked = self.add_screenshots(n, card, verdict.get("screenshots_needed"))
+            if asked:
+                reason += f" The next review gets the screenshot(s) {', '.join(asked)}."
             if not checks_ok and verdict.get("verdict") == "approve":
                 reason = "The reviewer approved, but a check failed, so it is rejected. " + reason
             stuck = bool(verdict.get("repeat")) and rejected_before  # same problem twice: the agent cannot fix it
@@ -925,7 +948,8 @@ class Runner:
             if verdict.get("verdict") != "plan":
                 break
             task = dict(verdict.get("task") or {}, key="t1", depends_on=[])
-            problems = validate_plan({"epics": [{"title": "triage", "tasks": [task]}]}, set(repo.splitlines()))
+            problems = validate_plan({"epics": [{"title": "triage", "tasks": [task]}]}, set(repo.splitlines()),
+                                     self.screenshot_names())
             others = {}
             for i in items.values():
                 c = self.card(i.number) if i.kind == "task" and i.state == "OPEN" else None
@@ -981,7 +1005,7 @@ class Runner:
         m = self.board.create_issue(task["title"], "(The task card follows.)", ["task"])
         new = Card(agent=task["agent"], reviewer=task["reviewer"], epic=card.epic, what=task.get("what", ""),
                    acceptance=task["acceptance"], files=task["files"], reads=task.get("reads") or [],
-                   checks=task.get("checks") or [], depends_on=[])
+                   checks=task.get("checks") or [], depends_on=[], screenshots=list(task.get("screenshots") or []))
         self.board.set_body(m, new.to_markdown())
         self.cards[m] = new
         self.board.add_item(m, "Todo", attempt=0)
@@ -1089,6 +1113,27 @@ class Runner:
         shots = [p for p in dict.fromkeys(shots) if pathlib.Path(p).is_file()]
         return shots or None
 
+    def screenshot_names(self):
+        """The "screenshot" names in the repo's specs: the pictures a card may ask for."""
+        names = set()
+        for f in self.ws.list_files().splitlines():
+            if f.endswith(".spec.json"):
+                name = spec_shot_name(self.ws.read(f))
+                if name:
+                    names.add(name)
+        return names
+
+    def add_screenshots(self, n, card, wanted):
+        """A review asked for pictures it did not get: the next attempt's review gets them. -> the names added."""
+        known = self.screenshot_names()
+        new = [w for w in dict.fromkeys(wanted or []) if isinstance(w, str) and w in known
+               and w not in (card.screenshots or [])]
+        if new:
+            card.screenshots = list(card.screenshots or []) + new
+            self.board.set_body(n, card.to_markdown())
+            self.cards[n] = card
+        return new
+
     def shots_file(self):
         """Fingerprints of approved screenshots, kept in .git (never committed, survives between runs)."""
         git = pathlib.Path(getattr(self.ws, "root", ".")) / ".git"
@@ -1129,7 +1174,7 @@ class Runner:
         """Code decides these, not an agent: built-in checks on every written file, then the card's scripts.
         -> (ok, text, made, shots): files Unity made in a check ("MADE: <path>") and screenshots for the reviewer
         ("SCREENSHOT: <absolute path>")."""
-        out, ok, made, shots = [], True, [], []
+        out, ok, made, taken, current = [], True, [], {}, {}
         for p, c in written.items():
             if c is None:
                 out.append(f"- ok {p}: deleted")
@@ -1172,11 +1217,27 @@ class Runner:
                     if key == "MADE" and value.startswith("Assets/") and ".." not in value:
                         made.append(value)
                     elif key == "SCREENSHOT" and os.path.isfile(value):
-                        shots.append(value)
+                        taken[pathlib.Path(value).name] = value
+                    elif key == "SKIPPED (unchanged)":  # the builder kept this spec's shot: it is still current
+                        name = spec_shot_name(self.ws.read(value)) if value.endswith(".spec.json") else None
+                        if name:
+                            current[name] = str(pathlib.Path(tempfile.gettempdir()) / "ger_shots" / name)
             except subprocess.TimeoutExpired:
                 passed, detail = False, "timed out"
             out.append(f"- {'pass' if passed else 'FAIL'} `{cmd}`" + (f"\n```\n{detail}\n```" if detail else ""))
             ok = ok and passed
+        if card.screenshots is None:  # an older card: the pictures its checks took
+            shots = list(taken.values())
+        else:  # the pictures the card asks for, taken now or still current
+            shots = []
+            for name in card.screenshots:
+                path = taken.get(name) or (current.get(name) if os.path.isfile(current.get(name, "")) else None)
+                if path:
+                    shots.append(path)
+                else:
+                    out.append(f"- FAIL screenshot {name}: the card asks for it, but this task's checks neither "
+                               "took it nor kept a current one (is the spec built by a check?)")
+                    ok = False
         return ok, "\n".join(out) or "- no checks", made, shots
 
     # ------------------------------------------------------------ token budget

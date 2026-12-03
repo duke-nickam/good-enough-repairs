@@ -25,6 +25,7 @@ or a plan:
      "reviewer": "<agent key, not the same agent>", "what": "<instructions, a few sentences>",
      "acceptance": ["<a criterion the reviewer can check>"], "files": ["<repo path the agent writes>"],
      "reads": ["<repo path the agent needs to read>"], "checks": ["python agents/checks/<name>.py <args>"],
+     "screenshots": ["<a screenshot the review must see, e.g. credits_display.png; empty when none>"],
      "depends_on": ["<key of a task that must be Done first>"]}]}]}
 Agent keys: """ + ", ".join(AGENTS) + """.
 Epics already on the board for this request are planned: plan only what is new.
@@ -48,7 +49,10 @@ runtime: the programmer writes the view script and extends the builder tool if t
 technical_artist task writes the spec, depending on it. Only the programmer and the qa_automation_engineer write code
 (C#, or a script in agents/checks/); the ux_designer designs and reviews, it never writes code. Such a
 check prints "MADE: <path>" for each file Unity made (the runner commits them) and "SCREENSHOT: <absolute path>"
-for each screenshot the reviewer should see.
+for each screenshot it took.
+screenshots: when the result is judged from a picture, list every screenshot the review needs; the runner gives the
+review exactly these, taken in this check or still current from an earlier one. A name is the "screenshot" value of
+a spec (a spec the plan writes may add one: <spec name>.png). A task with no picture to judge lists none.
 You see the GDD and the repo's file names, not the files' contents: never state what a file holds unless the GDD
 says so. If a task needs a fact the GDD leaves open (a list, a name, a value two tasks must agree on), ask the
 designer instead of choosing it. Formats that the plan's own tasks create are theirs to define. Keep the plan as small as the request
@@ -61,7 +65,7 @@ Reply with one JSON object only, no other text. One of:
 {"verdict": "plan", "summary": "<one sentence: what is missing and who builds it>",
  "task": {"title": "<what the agent does>", "agent": "<agent key>", "reviewer": "<agent key>", "what": "<instructions>",
    "acceptance": ["<criterion>"], "files": ["<repo path>"], "reads": ["<repo path>"],
-   "checks": ["python agents/checks/<name>.py <args>"]}}
+   "checks": ["python agents/checks/<name>.py <args>"], "screenshots": ["<a screenshot the review needs>"]}}
 {"verdict": "tool", "summary": "<one sentence>", "title": "<the tool, e.g. Builder can save objects hidden>",
  "goal": "<what the tool lets the crew do, one sentence>", "done_when": ["<a fact the designer can check>"]}
 {"verdict": "ask", "summary": "<one sentence>", "questions": ["<a question only the designer can decide>"]}
@@ -179,7 +183,11 @@ REVIEW_FORMAT = """Reply with one JSON object only, no other text:
 {"verdict": "approve" or "reject", "summary": "<one sentence>",
  "issues": [{"where": "<file and place>", "problem": "<what is wrong, and the GDD rule or criterion it breaks>",
              "fix": "<concrete fix>"}],
- "repeat": true or false, "outside": true or false}
+ "repeat": true or false, "outside": true or false,
+ "screenshots_needed": ["<a screenshot name you need to judge this result and did not get>"]}
+screenshots_needed: only when a criterion is judged from a picture you were not given; name it as the spec's
+"screenshot" value (e.g. credits_display.png). The next attempt's review gets it. Do not approve what you could not
+see.
 repeat: true when you reject for the same main problem as the last rejection in "Earlier in this task".
 outside: true when the main problem can only be fixed in files outside this task's Files (another agent's code, a
 tool, a view script): the agent cannot fix it, so the Director plans the missing piece instead of a new attempt.
@@ -272,9 +280,29 @@ def parse_work(text):
     return files, summary, None
 
 
-def validate_plan(plan, repo_files):
-    """Rules a plan must follow. Returns a list of problems (empty = ok)."""
+def screenshot_problems(k, task, shot_names, plan_specs):
+    """The pictures a task asks for must exist, and a criterion judged from a picture must ask for one."""
+    shots = task.get("screenshots") or []
     p = []
+    allowed = set(shot_names) | {f"{m}.png" for m in plan_specs}
+    for name in shots:
+        if not isinstance(name, str) or not name.endswith(".png") or "/" in name or "\\" in name:
+            p.append(f"{k}: screenshot {name!r} must be a file name like credits_display.png")
+        elif name not in allowed:
+            p.append(f"{k}: no spec makes the screenshot {name}; use a spec's \"screenshot\" value: "
+                     + (", ".join(sorted(shot_names)) or "none yet"))
+    if not shots and any("screenshot" in str(a).lower() for a in task.get("acceptance") or []):
+        p.append(f"{k}: a criterion is judged from a screenshot, so list the screenshots the review needs")
+    return p
+
+
+def validate_plan(plan, repo_files, shot_names=None):
+    """Rules a plan must follow. Returns a list of problems (empty = ok). shot_names: the "screenshot" names in the
+    repo's specs (None skips the screenshot rules)."""
+    p = []
+    plan_specs = {m.group(1) for e in plan.get("epics") or [] if isinstance(e, dict)
+                  for t in e.get("tasks") or [] if isinstance(t, dict)
+                  for f in t.get("files") or [] for m in [re.search(r"([^/]+)\.spec\.json$", str(f))] if m}
     epics = plan.get("epics")
     if not isinstance(epics, list) or not epics:
         return ["a plan needs at least one epic"]
@@ -307,6 +335,8 @@ def validate_plan(plan, repo_files):
                 p.append(f"{k}: title missing or longer than 80 characters")
             if not t.get("acceptance"):
                 p.append(f"{k}: needs acceptance criteria")
+            if shot_names is not None:
+                p += screenshot_problems(k, t, shot_names, plan_specs)
             files = t.get("files") or []
             if not files:
                 p.append(f"{k}: needs at least one file to write")

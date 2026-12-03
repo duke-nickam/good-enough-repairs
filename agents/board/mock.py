@@ -31,9 +31,9 @@ TASKS = {
         {"key": "t3", "title": "Build the ship-in-bay prefab", "agent": "technical_artist", "reviewer": "ux_designer",
          "what": "A spec for the builder tool: the ship-in-bay prefab with placeholder sprites.",
          "acceptance": ["The screenshot shows the ship and its five condition bars"],
-         "files": ["Assets/Specs/ShipInBay.json"], "reads": ["Assets/Scripts/Rules/Ship.cs"],
-         "checks": ["python agents/checks/mockbuild.py Assets/Specs/ShipInBay.json"],
-         "depends_on": ["t2"]},
+         "files": ["Assets/Specs/ShipInBay.spec.json"], "reads": ["Assets/Scripts/Rules/Ship.cs"],
+         "checks": ["python agents/checks/mockbuild.py Assets/Specs/ShipInBay.spec.json"],
+         "screenshots": ["ShipInBay.png"], "depends_on": ["t2"]},
     ],
     "Inventory": [
         {"key": "t1", "title": "Write the inventory rules", "agent": "programmer", "reviewer": "lead_programmer",
