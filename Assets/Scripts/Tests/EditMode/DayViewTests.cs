@@ -77,6 +77,15 @@ namespace GoodEnoughRepairs.Tests
             }
         }
 
+        private static TextKeyView MakeText(GameObject go, string key, out TextMesh mesh)
+        {
+            mesh = go.AddComponent<TextMesh>();
+            TextKeyView view = go.AddComponent<TextKeyView>();
+            view.textKey = key;
+            view.textMesh = mesh;
+            return view;
+        }
+
         [Test]
         public void CreditsShowRunCreditsAndFollowChanges()
         {
@@ -127,19 +136,42 @@ namespace GoodEnoughRepairs.Tests
         [Test]
         public void SampleStationTextIsFilledFromUiText()
         {
-            // The builder's screenshot sample: the real ui_text.json, a sample run
-            // (day 1 of 7, starting credits from balance.json), no raw template left.
+            // The builder's screenshot sample now comes from the views themselves
+            // (ISampleView): the real ui_text.json, a sample run (day 1 of 7,
+            // starting credits from balance.json), no raw template left.
             BalanceData balance = PrefabSpecBuilder.LoadBalance();
             Assert.IsNotNull(balance);
 
-            string day;
-            string credits;
-            PrefabSpecBuilder.FillStationSample(out day, out credits);
+            GameObject dayGo = new GameObject("DayViewTest");
+            GameObject creditsGo = new GameObject("CreditsViewTest");
+            try
+            {
+                TextKeyView.SetShared(RealContent());
 
-            Assert.AreEqual("Day 1 of 7", day);
-            Assert.AreEqual("Credits: " + balance.startingCredits, credits);
-            Assert.IsFalse(day.Contains("{"));
-            Assert.IsFalse(credits.Contains("{"));
+                TextMesh dayMesh;
+                TextMesh creditsMesh;
+                DayView dayView = dayGo.AddComponent<DayView>();
+                dayView.dayText = MakeText(dayGo, "day_label", out dayMesh);
+                CreditsView creditsView = creditsGo.AddComponent<CreditsView>();
+                creditsView.creditsText = MakeText(creditsGo, "credits", out creditsMesh);
+
+                ISampleView[] views = { dayView, creditsView };
+                PrefabSpecBuilder.ShowSamples(views, views, balance, PrefabSpecBuilder.LoadContent(),
+                    "release", null);
+
+                string day = dayMesh.text;
+                string credits = creditsMesh.text;
+                Assert.AreEqual("Day 1 of 7", day);
+                Assert.AreEqual("Credits: " + balance.startingCredits, credits);
+                Assert.IsFalse(day.Contains("{"));
+                Assert.IsFalse(credits.Contains("{"));
+            }
+            finally
+            {
+                TextKeyView.SetShared(ContentData.Empty());
+                UnityEngine.Object.DestroyImmediate(dayGo);
+                UnityEngine.Object.DestroyImmediate(creditsGo);
+            }
         }
 
         [Test]
