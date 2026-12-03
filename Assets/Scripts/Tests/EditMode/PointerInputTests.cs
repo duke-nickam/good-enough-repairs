@@ -11,7 +11,9 @@ namespace GoodEnoughRepairs.Tests
     /// Tests of the pointer input of the station views. They call the views'
     /// screen-position methods, so no device or scene is needed. A test camera
     /// turns world points into screen positions, so the tests do not depend on
-    /// the window size.
+    /// the window size. The run has no clock today: StartDay docks the ships at
+    /// once and a release docks the next ship at once, so every setup is fixed
+    /// by the seed.
     /// </summary>
     public sealed class PointerInputTests
     {
@@ -41,11 +43,9 @@ namespace GoodEnoughRepairs.Tests
             content = ContentLoader.Load((GameDataAsset)null);
 
             run = RunFactory.Create(balance, content, 1);
-            run.StartDay();
-            for (int n = 0; n < 600 && DockedCount() < ViewCount; n++)
-            {
-                if (!AdvanceRun(500)) break;
-            }
+            RunResult started = run.StartDay();
+            Assert.IsTrue(started.Success);
+            Assert.AreEqual(ViewCount, DockedCount(), "StartDay should dock 3 ships at once.");
 
             texture = new Texture2D(1, 1);
             sprite = Sprite.Create(texture, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f), 1f);
@@ -87,38 +87,6 @@ namespace GoodEnoughRepairs.Tests
         }
 
         // Helpers
-
-        // Moves the run's clock by ms. The clock method is looked up by name on the
-        // run (then its bays), so the test follows the Logic API without a fixed name.
-        private bool AdvanceRun(int ms)
-        {
-            object[] targets = new object[] { run, run.Bays };
-            string[] hints = new string[] { "advance", "tick", "step", "elapse", "update", "time" };
-            for (int t = 0; t < targets.Length; t++)
-            {
-                if (targets[t] == null) continue;
-                MethodInfo[] methods = targets[t].GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public);
-                for (int i = 0; i < methods.Length; i++)
-                {
-                    MethodInfo m = methods[i];
-                    if (m.IsSpecialName) continue;
-                    ParameterInfo[] ps = m.GetParameters();
-                    if (ps.Length != 1) continue;
-                    System.Type pt = ps[0].ParameterType;
-                    if (pt != typeof(int) && pt != typeof(long) && pt != typeof(float) && pt != typeof(double)) continue;
-                    string lower = m.Name.ToLowerInvariant();
-                    bool match = false;
-                    for (int h = 0; h < hints.Length; h++)
-                    {
-                        if (lower.Contains(hints[h])) match = true;
-                    }
-                    if (!match) continue;
-                    m.Invoke(targets[t], new object[] { System.Convert.ChangeType(ms, pt) });
-                    return true;
-                }
-            }
-            return false;
-        }
 
         private int DockedCount()
         {
@@ -278,8 +246,7 @@ namespace GoodEnoughRepairs.Tests
         [Test]
         public void RefusedMove_FullInventory_SnapsBack()
         {
-            if (DockedCount() < ViewCount) Assert.Inconclusive("Fewer than 3 ships docked.");
-
+            // Two ships of five parts fill the 10 inventory slots.
             for (int bay = 0; bay < 2; bay++)
             {
                 for (int i = 0; i < GameRules.PartSlotsPerShip; i++)
@@ -289,7 +256,7 @@ namespace GoodEnoughRepairs.Tests
             }
             for (int i = 0; i < GameRules.InventorySlots; i++)
             {
-                if (run.Moves.Inventory.GetPart(i) == null) Assert.Inconclusive("The inventory did not fill.");
+                Assert.IsNotNull(run.Moves.Inventory.GetPart(i), "Inventory slot " + i + " is empty.");
             }
 
             Ship ship = ShipAt(2);
@@ -363,7 +330,7 @@ namespace GoodEnoughRepairs.Tests
                     break;
                 }
             }
-            if (strong < 0) Assert.Inconclusive("Every slot is buyable.");
+            Assert.GreaterOrEqual(strong, 0, "Every slot is buyable.");
 
             shipViews[0].HandlePress(ScreenOf(shipViews[0].buyButtons[strong]));
 
@@ -392,7 +359,7 @@ namespace GoodEnoughRepairs.Tests
             {
                 if (shipViews[0].IsBuyActive(i)) run.Commands.Buy(ship, PartTypes.All[i]);
             }
-            if (run.Commands.PreviewRelease(ship).PenaltyFills != 0) Assert.Inconclusive("Could not fix the ship.");
+            Assert.AreEqual(0, run.Commands.PreviewRelease(ship).PenaltyFills, "The ship was not fixed.");
 
             bool left = false;
             run.Bays.ShipLeft += (leftShip, leftBay) =>
@@ -401,13 +368,10 @@ namespace GoodEnoughRepairs.Tests
             };
 
             Assert.IsTrue(shipViews[0].HandlePress(ScreenOf(shipViews[0].releaseButton)));
-            Assert.IsFalse(warning.IsOpen);
-            for (int n = 0; n < 60 && !left; n++)
-            {
-                if (!AdvanceRun(500)) break;
-            }
 
-            Assert.IsTrue(left || run.Bays.GetShip(0) != ship, "The ship was not released.");
+            Assert.IsFalse(warning.IsOpen);
+            Assert.IsTrue(left, "ShipLeft did not fire for the released ship.");
+            Assert.AreNotSame(ship, run.Bays.GetShip(0));
         }
 
         // Pointer rules
