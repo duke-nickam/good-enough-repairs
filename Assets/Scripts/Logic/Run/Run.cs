@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace GoodEnoughRepairs
 {
@@ -63,6 +64,11 @@ namespace GoodEnoughRepairs
     /// Upkeep is charged when the day starts. Credits may go below 0 during the day;
     /// bankruptcy is checked only at day end. The run ends on bankruptcy or after the
     /// last day. Events fire after the state has changed. Make a run with RunFactory.
+    ///
+    /// Fallback hint: once per run, the first time the credits drop below the day's
+    /// starting balance (the credits after upkeep) while no part has been moved
+    /// between two ships, the run fires FallbackHint with a mechanic line and a
+    /// spare part on screen. With no spare part on screen it stays armed.
     /// </summary>
     public sealed class Run
     {
@@ -75,6 +81,7 @@ namespace GoodEnoughRepairs
         private readonly PartMoves moves;
         private readonly BuyRelease buyRelease;
         private readonly int lastDay;
+        private readonly Dictionary<Part, Ship> owners = new Dictionary<Part, Ship>();
 
         private RunPhase phase = RunPhase.BeforeDay;
         private RunOutcome outcome = RunOutcome.None;
@@ -92,6 +99,12 @@ namespace GoodEnoughRepairs
         private int totalEarned;
         private DaySummary lastSummary;
 
+        private bool movedBetweenShips;
+        private bool hintFired;
+        private bool trackDrops;
+        private bool dropPending;
+        private int dayStartCredits;
+
         /// <summary>Credits changed: the new total and the change.</summary>
         public event Action<int, int> CreditsChanged;
 
@@ -107,6 +120,13 @@ namespace GoodEnoughRepairs
         /// <summary>The run ended, with how.</summary>
         public event Action<RunOutcome> RunEnded;
 
+        /// <summary>
+        /// The fallback hint: fires once per run, after the state changed. It carries
+        /// the mechanic line and a spare part on a docked ship or in the inventory.
+        /// Listeners must not change state.
+        /// </summary>
+        public event Action<FallbackHintInfo> FallbackHint;
+
         internal Run(BalanceData balance, ContentData content, int seed)
         {
             if (balance == null) throw new ArgumentNullException("balance");
@@ -121,6 +141,7 @@ namespace GoodEnoughRepairs
             moves = new PartMoves(inventory, balance);
             buyRelease = new BuyRelease(bays, inventory, balance);
             moves.PartBinned += OnBinned;
+            moves.PartMoved += OnMoved;
             buyRelease.PartBought += OnBought;
             buyRelease.ShipReleased += OnReleased;
 
@@ -163,6 +184,10 @@ namespace GoodEnoughRepairs
         public int TotalEarned { get { return totalEarned; } }
         /// <summary>Ships in today's fixed count.</summary>
         public int ShipsInDay { get { return shipsInDay; } }
+        /// <summary>True once the fallback hint has fired in this run.</summary>
+        public bool HintFired { get { return hintFired; } }
+        /// <summary>True once the player has moved a part from one ship to another in this run.</summary>
+        public bool PartsMovedBetweenShips { get { return movedBetweenShips; } }
         /// <summary>Ships of today not yet released (docked or still to come).</summary>
         public int ShipsLeftInDay
         {
@@ -184,8 +209,13 @@ namespace GoodEnoughRepairs
             shipsReleased = 0;
             phase = RunPhase.InDay;
 
+            // Upkeep is not a player drop: the day's starting balance is taken after it.
+            trackDrops = false;
+            dropPending = false;
             upkeepPaid = balance.upkeep;
             Change(-upkeepPaid);
+            dayStartCredits = credits;
+            trackDrops = true;
 
             Action<int, int> handler = DayStarted;
             if (handler != null) handler(day, shipsInDay);
@@ -257,6 +287,7 @@ namespace GoodEnoughRepairs
         {
             if (delta == 0) return;
             credits += delta;
+            if (trackDrops && delta < 0 && credits < dayStartCredits) dropPending = true;
             Action<int, int> handler = CreditsChanged;
             if (handler != null) handler(credits, delta);
         }
@@ -271,6 +302,13 @@ namespace GoodEnoughRepairs
         {
             Earn(r.ScrapAmount);
             Change(r.ScrapAmount);
+            RebuildOwners();
+        }
+
+        private void OnMoved(MoveResult r)
+        {
+            if (!movedBetweenShips && DetectMoveBetweenShips()) movedBetweenShips = true;
+            RebuildOwners();
         }
 
         private void OnBought(BuyResult r)
@@ -279,6 +317,8 @@ namespace GoodEnoughRepairs
             int scrap = r.OldPartBinned ? r.ScrapAmount : 0;
             Earn(scrap);
             Change(scrap - r.Price);
+            RebuildOwners();
+            TryHint();
         }
 
         private void OnReleased(ReleaseResult r)
@@ -287,11 +327,20 @@ namespace GoodEnoughRepairs
             spent += r.PenaltyTotal;
             if (r.PenaltyFills == 0) shipsRepaired++;
             Change(r.NetResult);
+            RebuildOwners();
 
             if (phase != RunPhase.InDay) return;
             shipsReleased++;
             if (shipsCreated < shipsInDay) DockNext();
-            if (shipsReleased >= shipsInDay) EndDay();
+            if (shipsReleased >= shipsInDay)
+            {
+                dropPending = false;
+                EndDay();
+            }
+            else
+            {
+                TryHint();
+            }
         }
 
         private void DockNext()
@@ -299,10 +348,68 @@ namespace GoodEnoughRepairs
             Ship ship = ShipFactory.Create(balance, dayConfig, shipRng);
             shipsCreated++;
             bays.TryDock(ship);
+            RebuildOwners();
+        }
+
+        // Remembers which docked ship carries each part, to see a move between ships.
+        private void RebuildOwners()
+        {
+            owners.Clear();
+            PartType[] types = PartTypes.All;
+            for (int b = 0; b < bays.BayCount; b++)
+            {
+                Ship ship = bays.GetShip(b);
+                if (ship == null) continue;
+                for (int t = 0; t < types.Length; t++)
+                {
+                    Part p = ship.GetPart(types[t]);
+                    if (p != null) owners[p] = ship;
+                }
+            }
+        }
+
+        // True when a part now sits on a different ship than before the move.
+        private bool DetectMoveBetweenShips()
+        {
+            PartType[] types = PartTypes.All;
+            for (int b = 0; b < bays.BayCount; b++)
+            {
+                Ship ship = bays.GetShip(b);
+                if (ship == null) continue;
+                for (int t = 0; t < types.Length; t++)
+                {
+                    Part p = ship.GetPart(types[t]);
+                    if (p == null) continue;
+                    Ship before;
+                    if (owners.TryGetValue(p, out before) && before != null && before != ship) return true;
+                }
+            }
+            return false;
+        }
+
+        // Fires the fallback hint when a drop is pending, no part moved between ships,
+        // the hint has not fired and a spare part is on screen. With no spare part it
+        // stays armed for the next drop.
+        private void TryHint()
+        {
+            if (!dropPending) return;
+            dropPending = false;
+            if (hintFired || movedBetweenShips || phase != RunPhase.InDay) return;
+
+            FallbackHintInfo spare = SpareFinder.Find(bays, inventory);
+            if (spare == null) return;
+
+            hintFired = true;
+            spare.Line = content.GetLine(MomentKeys.FallbackHint);
+            Action<FallbackHintInfo> handler = FallbackHint;
+            if (handler != null) handler(spare);
         }
 
         private void EndDay()
         {
+            trackDrops = false;
+            dropPending = false;
+
             bool isLast = day >= lastDay;
             bool isBankrupt = credits < 0;
             DaySummary summary = new DaySummary(day, baselineCredits, earned, spent, upkeepPaid, credits,

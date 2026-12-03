@@ -72,6 +72,12 @@ namespace GoodEnoughRepairs
         /// <summary>Optional end-of-day summary prefab instance.</summary>
         public DaySummaryView summaryView;
 
+        /// <summary>
+        /// Optional fallback hint box prefab instance. It shows the mechanic's hint
+        /// line and marks the spare part on a ship or in the inventory panel.
+        /// </summary>
+        public HintView hintView;
+
         private BalanceData balance;
         private ContentData content;
         private Run run;
@@ -148,6 +154,7 @@ namespace GoodEnoughRepairs
             if (creditsView != null) creditsView.Bind(newRun);
             if (dayView != null) dayView.Bind(newRun);
             if (summaryView != null) summaryView.Bind(newRun, OnContinued, OnPlayAgain);
+            if (hintView != null) hintView.Bind(newRun, inventoryView);
 
             ShowRun(newRun, surplusMargin);
             newRun.StartDay();
@@ -190,6 +197,7 @@ namespace GoodEnoughRepairs
             if (run == null) return;
             Unsubscribe();
             run.Commands.PartBought -= OnPartBought;
+            if (hintView != null) hintView.Unbind();
             run = null;
         }
 

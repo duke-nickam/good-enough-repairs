@@ -24,6 +24,9 @@ namespace GoodEnoughRepairs
 
         [Tooltip("Mark at the fighter's required level. Same parent as the fill.")]
         public Transform fighterMark;
+
+        [Tooltip("Optional. Marker shown by the hint when the spare part is in this slot.")]
+        public SpriteRenderer spareMarker;
     }
 
     /// <summary>
@@ -73,6 +76,7 @@ namespace GoodEnoughRepairs
         private Vector3[] fullScales;
         private DragVisual drag;
         private PartSlot dragSource;
+        private int spareIndex = -1;
 
         private static InventorySlotRefs[] MakeSlots()
         {
@@ -109,7 +113,8 @@ namespace GoodEnoughRepairs
         /// <summary>
         /// Sample for screenshots. Only the subject shows content: the five parts of
         /// the sample ship go into inventory slots 1-5, with the sample conditions
-        /// where given. A view that is not the subject is left as it is.
+        /// where given, and the spare-part marker on slot 1. A view that is not the
+        /// subject is left as it is.
         /// </summary>
         public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
         {
@@ -126,11 +131,26 @@ namespace GoodEnoughRepairs
                 run.Moves.Inventory.TryAdd(new Part(types[i], condition), out slot);
             }
             Bind(run.Moves, balance);
+            MarkSpare(0);
         }
 
         /// <summary>Nothing to center.</summary>
         public void CenterOn(Vector3 worldPoint)
         {
+        }
+
+        /// <summary>Shows the spare-part marker on one inventory slot (and hides any other).</summary>
+        public void MarkSpare(int slotIndex)
+        {
+            spareIndex = slotIndex;
+            Refresh();
+        }
+
+        /// <summary>Hides the spare-part marker.</summary>
+        public void ClearSpareMark()
+        {
+            spareIndex = -1;
+            Refresh();
         }
 
         /// <summary>Redraws every slot from the inventory.</summary>
@@ -144,6 +164,7 @@ namespace GoodEnoughRepairs
                 if (s == null) continue;
 
                 Part part = moves == null ? null : moves.Inventory.GetPart(i);
+                if (s.spareMarker != null) s.spareMarker.enabled = i == spareIndex;
                 PlaceMarks(s, i);
                 if (s.fill == null) continue;
 
