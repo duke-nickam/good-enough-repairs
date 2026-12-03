@@ -37,21 +37,27 @@
  *   StationView link set).
  *   A spec with a screenshot is photographed when it changed, when no earlier
  *   shot of it exists in the temp folder ger_shots (outside the project), or when
- *   a game data file (balance.json or a file in content/) is newer than the
- *   earlier shot, so a text change in ui_text.json always gives a new shot. A spec
- *   that did not change, has its shot and has no newer data is not photographed.
+ *   a game data file (balance.json or a file in content/) or the builder's own
+ *   source (Assets/Editor/PrefabSpecBuilder.cs) is newer than the earlier shot,
+ *   so a text change in ui_text.json, or a change in how the builder shows a
+ *   sample, always gives a new shot. A spec that did not change, has its shot and
+ *   has nothing newer is not photographed.
  *   Nothing is stored in the project for this, so an unchanged build leaves no
  *   Git diff.
  *   To photograph everything again, delete the ger_shots folder in the system temp
  *   folder. The decision is ScreenshotDecision.ShouldPhotograph.
  *
  * TEXT IN SCREENSHOTS
- *   Before a shot, the builder loads the content files and then refreshes every
- *   text element (TextKeyView) in the open scene, hidden panels included. Text
- *   elements that no view fills itself (for example the summary title, note and
- *   button labels) then show their ui_text.json string, not the raw [key]. The
+ *   Before a shot, the builder loads the content files (once) and then refreshes
+ *   every text element (TextKeyView) in the open scene, hidden panels included.
+ *   Text elements that no view fills itself (for example the summary title, note
+ *   and button labels) then show their ui_text.json string, not the raw [key]. The
  *   views fill their own number lines after that. The refresh is done after the
  *   scene is saved and the scene is loaded again afterwards, so it is not saved.
+ *   In every shot, a DayView and a CreditsView in the scene are bound to a sample
+ *   run (day 1 of 7, the starting credits from balance.json), so the day label
+ *   reads "Day 1 of 7" and the credits "Credits: <number>", never the raw
+ *   template. The words come from the day_label and credits keys of ui_text.json.
  *
  * UNCHANGED BUILD WRITES NOTHING
  *   A build with a spec that has not changed leaves the prefab files, the scene
@@ -79,10 +85,10 @@
  *     parent, or added by hand) is removed alone. A rename or a move counts as
  *     remove and add.
  *   - Child order follows the spec order.
- *   - Components: ShipView, InventoryView, WarningView, CreditsView, DaySummaryView,
- *     SpriteRenderer and text (TextMesh and TextKeyView) are removed when the spec
- *     no longer asks for them. Canvas, Image and Button are added when missing but
- *     not removed, so remove the object instead.
+ *   - Components: ShipView, InventoryView, WarningView, CreditsView, DayView,
+ *     DaySummaryView, SpriteRenderer and text (TextMesh and TextKeyView) are
+ *     removed when the spec no longer asks for them. Canvas, Image and Button are
+ *     added when missing but not removed, so remove the object instead.
  *   - Links are set when they differ. A link dropped from the spec is not cleared
  *     unless its target object is removed.
  *   - A spec error stops the build before the prefab is saved.
@@ -135,6 +141,7 @@
  *                        "InventoryView"   the inventory panel with drag and drop
  *                        "WarningView"     the buy and release warning dialog
  *                        "CreditsView"     the credits counter
+ *                        "DayView"         the day label ("Day N of 7")
  *                        "DaySummaryView"  the end-of-day summary panel
  *                        "TextKeyView"     a text element component (not needed
  *                                          when "textKey" is set)
@@ -172,7 +179,8 @@
  *   links[]       sets a reference field on a component to another object:
  *       owner          name of the object that holds the component
  *       component      "ShipView", "InventoryView", "WarningView", "CreditsView",
- *                      "DaySummaryView", "TextKeyView", "SpriteRenderer" or "Transform"
+ *                      "DayView", "DaySummaryView", "TextKeyView", "SpriteRenderer"
+ *                      or "Transform"
  *       field          the serialized field name, for example "body" or "barFills"
  *       index          -1 for a single field (default is 0, so write -1); 0 or more
  *                      for an element of an array field (the array grows if needed)
@@ -189,8 +197,9 @@
  *       stationField   name of the StationView field that gets the instance's
  *                      component, for example "bay1View" (gets the ShipView),
  *                      "inventoryView" (gets the InventoryView), "warningView"
- *                      (gets the WarningView), "creditsView" (gets the CreditsView)
- *                      or "summaryView" (gets the DaySummaryView). A field of type
+ *                      (gets the WarningView), "creditsView" (gets the CreditsView),
+ *                      "dayView" (gets the DayView) or "summaryView" (gets the
+ *                      DaySummaryView). A field of type
  *                      GameObject (for example "bay1Empty") gets the instance's
  *                      object. Empty means do not connect. Not used when "bays"
  *                      is given.
@@ -215,12 +224,14 @@
  *       Placement, option B (used when rectW is 0 and there is no "bays"): worldX,
  *                      worldY, worldScale (worldScale 0 means 1). The prefab origin
  *                      is placed there. Use this for the inventory panel, the
- *                      warning dialog, the credits counter and the day summary.
+ *                      warning dialog, the credits counter, the day label and the
+ *                      day summary.
  *       screenshot     file name of the screenshot, for example "ship_in_bay.png".
  *                      Empty means no screenshot. It is saved in the system temp
  *                      folder under ger_shots, outside the project. It is taken
  *                      only for a changed spec, one with no earlier shot, or one
- *                      with newer game data (see ONE LINE PER SPEC above). Before the shot
+ *                      with newer game data or a newer builder (see ONE LINE PER
+ *                      SPEC above). Before the shot
  *                      the builder shows a docked sample ship (day 1, seed 1) on the
  *                      instance, or, for an InventoryView, the sample ship's five
  *                      parts in inventory slots 1-5, or, for a WarningView, the
@@ -234,6 +245,8 @@
  *                      3). For the inventory, warning, credits and summary shots,
  *                      every ShipView in the scene gets its own sample ship too, so
  *                      no '{' text shows.
+ *                      In every shot, a DayView and a CreditsView in the scene show
+ *                      the sample run: "Day 1 of 7" and the starting credits.
  *                      Every shot except the warning shot is taken with the warning
  *                      dialog hidden.
  *                      All of this is done after the scene is saved, so the shown
@@ -243,7 +256,9 @@
  *                      the reference width and height. Text elements (textKey) are
  *                      in the screenshot.
  *                      A prefab with none of those views (for example the empty
- *                      bay box) cannot have a screenshot: leave it out.
+ *                      bay box or the day label) cannot have a screenshot: leave
+ *                      it out. The day label shows in the shots of the other
+ *                      prefabs once placed in the scene.
  *       sampleDialog   only for a WarningView prefab: "release" (default) or "buy".
  *                      Which warning the screenshot shows.
  *       sampleConditions[]   optional. Sets the condition of sample ship parts
@@ -272,13 +287,15 @@
  *     through the run's own StartDay on a copy of the balance with no ships on any
  *     day. The day starts, upkeep from balance.json is charged and the day ends
  *     at once, so the summary opens with the real rules: Earned 0, Spent 0, Upkeep
- *     from balance.json, Balance after upkeep. The panel is open with the title,
- *     all four number lines, the note and the Continue button filled from
- *     ui_text.json. The run-over state (Play again) has no sample.
+ *     from balance.json, Balance after upkeep. The panel is open with the title
+ *     (naming day 1), all four number lines, the note and the Continue button
+ *     filled from ui_text.json. The run-over state (Play again) has no sample.
  *     If the scene has a CreditsView (the credits counter behind the panel), it is
  *     bound to the same run before the day starts, so it reads the run's credits
  *     after the upkeep, the same number as the summary's balance line. A scene
  *     with no CreditsView is fine.
+ *     If the scene has a DayView, it is bound to the same run too, so it reads
+ *     "Day 1 of 7".
  *   The copy of the balance is only used for the sample. Nothing is saved.
  *
  * BAYS: ONE SHIP VIEW IN EACH OF THE THREE BAYS (scene.bays)
@@ -379,6 +396,14 @@
  *                     fills {0} with the run's credits.
  *   Connect it to the station with "stationField": "creditsView".
  *
+ * DAY LABEL (DayView)
+ *   Put "DayView" on the root of its own prefab. Link, with "index": -1:
+ *     dayText         TextKeyView: a text element with key "day_label". The view
+ *                     fills {0} with the run's current day and {1} with the
+ *                     run's total days, and updates when a day starts.
+ *   Connect it to the station with "stationField": "dayView". The prefab has no
+ *   screenshot of its own (leave "screenshot" out).
+ *
  * DAY SUMMARY (DaySummaryView)
  *   Put "DaySummaryView" on the root of its own prefab (not on the hidden panel
  *   object). Fields to link, all with "index": -1:
@@ -386,8 +411,9 @@
  *                     "hidden": true so the prefab is saved closed.
  *     clickBlocker    GameObject, optional: an "Image" object under a "Canvas",
  *                     shown and hidden with the panel.
- *     titleText       TextKeyView: the view sets its key (summary_title,
- *                     run_end_title_win or run_end_title_bankrupt).
+ *     titleText       TextKeyView: the view sets its key (summary_day_title,
+ *                     run_end_title_win or run_end_title_bankrupt) and fills
+ *                     {0} with the day that ended.
  *     earnedText      TextKeyView, key summary_earned, the view fills {0}
  *     spentText       TextKeyView, key summary_spent, the view fills {0}
  *     upkeepText      TextKeyView, key summary_upkeep, the view fills {0}
@@ -1321,6 +1347,7 @@ namespace GoodEnoughRepairs.EditorTools
             if (!Listed(o, "InventoryView")) DestroyIfPresent<InventoryView>(go);
             if (!Listed(o, "WarningView")) DestroyIfPresent<WarningView>(go);
             if (!Listed(o, "CreditsView")) DestroyIfPresent<CreditsView>(go);
+            if (!Listed(o, "DayView")) DestroyIfPresent<DayView>(go);
             if (!Listed(o, "DaySummaryView")) DestroyIfPresent<DaySummaryView>(go);
             if (string.IsNullOrEmpty(o.sprite) && !Listed(o, "SpriteRenderer")) DestroyIfPresent<SpriteRenderer>(go);
 
@@ -1445,6 +1472,9 @@ namespace GoodEnoughRepairs.EditorTools
                 case "CreditsView":
                     if (go.GetComponent<CreditsView>() == null) go.AddComponent<CreditsView>();
                     return;
+                case "DayView":
+                    if (go.GetComponent<DayView>() == null) go.AddComponent<DayView>();
+                    return;
                 case "DaySummaryView":
                     if (go.GetComponent<DaySummaryView>() == null) go.AddComponent<DaySummaryView>();
                     return;
@@ -1487,6 +1517,9 @@ namespace GoodEnoughRepairs.EditorTools
                     break;
                 case "CreditsView":
                     c = go.GetComponent<CreditsView>();
+                    break;
+                case "DayView":
+                    c = go.GetComponent<DayView>();
                     break;
                 case "DaySummaryView":
                     c = go.GetComponent<DaySummaryView>();
@@ -1999,6 +2032,11 @@ namespace GoodEnoughRepairs.EditorTools
                 component = instance.GetComponent<CreditsView>();
                 needed = "CreditsView";
             }
+            else if (propType.Contains("DayView"))
+            {
+                component = instance.GetComponent<DayView>();
+                needed = "DayView";
+            }
             else if (propType.Contains("DaySummaryView"))
             {
                 component = instance.GetComponent<DaySummaryView>();
@@ -2036,9 +2074,16 @@ namespace GoodEnoughRepairs.EditorTools
             return Path.GetFullPath(Path.Combine(dir, fileName));
         }
 
+        /// <summary>The builder's own source file (Assets/Editor/PrefabSpecBuilder.cs).</summary>
+        public static string BuilderSourceFile()
+        {
+            return Path.Combine(Application.dataPath, "Editor/PrefabSpecBuilder.cs");
+        }
+
         /// <summary>
-        /// The game data files a screenshot depends on: balance.json and every JSON
-        /// file in content/. Used to retake a shot when the text or numbers changed.
+        /// The files a screenshot depends on: balance.json, every JSON file in
+        /// content/, and the builder's own source (a change in how the builder shows
+        /// a sample must retake the shots). Used to retake a shot when any is newer.
         /// </summary>
         public static string[] DataFiles()
         {
@@ -2052,11 +2097,13 @@ namespace GoodEnoughRepairs.EditorTools
                 Array.Sort(found, StringComparer.Ordinal);
                 files.AddRange(found);
             }
+            string source = BuilderSourceFile();
+            if (File.Exists(source)) files.Add(source);
             return files.ToArray();
         }
 
         /// <summary>
-        /// True when the shot file is missing, or any of the data files was written
+        /// True when the shot file is missing, or any of the given files was written
         /// after it. A stale shot may show old text (for example raw [key] text).
         /// </summary>
         public static bool ShotIsStale(string shotPath, string[] dataFiles)
@@ -2089,6 +2136,77 @@ namespace GoodEnoughRepairs.EditorTools
                 count++;
             }
             return count;
+        }
+
+        /// <summary>
+        /// Binds the day label and the credits counter of the open scene (hidden
+        /// ones too) to a sample run: day 1 of 7 and the starting credits. A scene
+        /// with no DayView or no CreditsView is fine, that one is skipped. Text
+        /// elements read the shared content, so set it first. Nothing is saved.
+        /// </summary>
+        public static void BindSampleStation(BalanceData balance, ContentData content)
+        {
+            DayView day = UnityEngine.Object.FindFirstObjectByType<DayView>(FindObjectsInactive.Include);
+            CreditsView credits = UnityEngine.Object.FindFirstObjectByType<CreditsView>(FindObjectsInactive.Include);
+            if (day == null && credits == null) return;
+            Run run = RunFactory.Create(balance, content, 1);
+            BindSampleViews(day, credits, run);
+        }
+
+        private static void BindSampleViews(DayView day, CreditsView credits, Run run)
+        {
+            if (day != null) day.Bind(run);
+            if (credits != null) credits.Bind(run);
+        }
+
+        /// <summary>
+        /// Shows how the sample station text comes out, for tests. It makes a day
+        /// label and a credits counter the way the builder does, loads the real
+        /// content, binds both to a sample run (day 1 of 7, starting credits) and
+        /// returns the text each one shows. The shared content is reset afterwards.
+        /// </summary>
+        public static void FillStationSample(out string dayLabel, out string creditsLabel)
+        {
+            BalanceData balance = LoadBalance();
+            if (balance == null) throw new InvalidOperationException("The balance could not be loaded.");
+
+            GameObject dayGo = new GameObject("SampleDayView");
+            GameObject dayTextGo = new GameObject("SampleDayText");
+            GameObject creditsGo = new GameObject("SampleCreditsView");
+            GameObject creditsTextGo = new GameObject("SampleCreditsText");
+            try
+            {
+                TextKeyView.SetShared(ContentData.Empty());
+                SpecObject d = new SpecObject();
+                d.name = dayTextGo.name;
+                d.textKey = "day_label";
+                ApplyText(dayTextGo, d, "sample");
+                SpecObject c = new SpecObject();
+                c.name = creditsTextGo.name;
+                c.textKey = "credits";
+                ApplyText(creditsTextGo, c, "sample");
+
+                DayView day = dayGo.AddComponent<DayView>();
+                day.dayText = dayTextGo.GetComponent<TextKeyView>();
+                CreditsView credits = creditsGo.AddComponent<CreditsView>();
+                credits.creditsText = creditsTextGo.GetComponent<TextKeyView>();
+
+                ContentData content = LoadContent();
+                TextKeyView.SetShared(content);
+                RefreshAllTexts();
+                BindSampleViews(day, credits, RunFactory.Create(balance, content, 1));
+
+                dayLabel = dayTextGo.GetComponent<TextMesh>().text;
+                creditsLabel = creditsTextGo.GetComponent<TextMesh>().text;
+            }
+            finally
+            {
+                TextKeyView.SetShared(ContentData.Empty());
+                UnityEngine.Object.DestroyImmediate(dayGo);
+                UnityEngine.Object.DestroyImmediate(dayTextGo);
+                UnityEngine.Object.DestroyImmediate(creditsGo);
+                UnityEngine.Object.DestroyImmediate(creditsTextGo);
+            }
         }
 
         /// <summary>
@@ -2270,8 +2388,9 @@ namespace GoodEnoughRepairs.EditorTools
             Debug.Log("MADE: " + sc.path);
 
             bool requested = !string.IsNullOrEmpty(sc.screenshot);
-            // An earlier shot counts only when it is newer than every data file, so a
-            // text change in ui_text.json gives a new shot.
+            // An earlier shot counts only when it is newer than every data file and
+            // the builder's source, so a text change in ui_text.json or a change in
+            // the builder gives a new shot.
             bool shotCurrent = requested && !ShotIsStale(ShotPath(sc.screenshot), DataFiles());
             if (ScreenshotDecision.ShouldPhotograph(requested, changed, shotCurrent))
             {
@@ -2344,14 +2463,21 @@ namespace GoodEnoughRepairs.EditorTools
             BalanceData balance = LoadBalance();
             if (balance == null) throw Fail(specPath, "the balance could not be loaded for the sample ship");
 
-            // Text elements read the shared content; in batch mode nothing else sets it.
-            TextKeyView.SetShared(LoadContent());
+            // The content is read once for this shot. Text elements read the shared
+            // content; in batch mode nothing else sets it.
+            ContentData content = LoadContent();
+            TextKeyView.SetShared(content);
 
             // The text elements were filled when the prefab was built, before the
             // content was loaded. Fill all of them again now, hidden panels included,
             // so labels no view fills itself show their ui_text.json string.
             // The views then fill their own number lines below.
             RefreshAllTexts();
+
+            // The day label and the credits counter (if the scene has them) show the
+            // sample run in every shot: "Day 1 of 7" and the starting credits, never
+            // the raw template. The summary shot below binds them to its own run.
+            BindSampleStation(balance, content);
 
             // Every shot except the warning shot is taken with the warning dialog
             // closed. In edit mode WarningView.Awake does not run, so the dialog
@@ -2390,7 +2516,7 @@ namespace GoodEnoughRepairs.EditorTools
                 FillSampleShips(balance, surplusMargin, 2);
 
                 BuyRelease commands = new BuyRelease(bays, inventory, balance);
-                warnView.Bind(commands, LoadContent());
+                warnView.Bind(commands, content);
                 if (dialog == "buy")
                 {
                     bool opened = false;
@@ -2410,19 +2536,17 @@ namespace GoodEnoughRepairs.EditorTools
             }
             else if (creditsView != null)
             {
-                // Every bay ship view in the scene gets its own sample ship.
+                // Every bay ship view in the scene gets its own sample ship. The
+                // credits counter is already bound to the sample run (the starting
+                // credits from balance.json) by BindSampleStation above.
                 FillSampleShips(balance, surplusMargin, 2);
-
-                // The credits of a sample run: the starting credits from balance.json.
-                Run run = RunFactory.Create(balance, LoadContent(), 1);
-                creditsView.Bind(run);
             }
             else if (summaryView != null)
             {
                 // Every bay ship view in the scene gets its own sample ship.
                 FillSampleShips(balance, surplusMargin, 2);
 
-                Run run = RunFactory.Create(EmptyDaysCopy(balance), LoadContent(), 1);
+                Run run = RunFactory.Create(EmptyDaysCopy(balance), content, 1);
 
                 // The credits counter behind the panel (if the scene has one) follows
                 // the same run, so it reads the run's credits and agrees with the
@@ -2431,6 +2555,11 @@ namespace GoodEnoughRepairs.EditorTools
                 CreditsView sceneCredits = UnityEngine.Object.FindFirstObjectByType<CreditsView>(
                     FindObjectsInactive.Include);
                 if (sceneCredits != null) sceneCredits.Bind(run);
+
+                // The day label (if the scene has one) follows the same run too.
+                DayView sceneDay = UnityEngine.Object.FindFirstObjectByType<DayView>(
+                    FindObjectsInactive.Include);
+                if (sceneDay != null) sceneDay.Bind(run);
 
                 // Bind first, then play a sample day through the run's own rules: the
                 // day ends at once (no ships), and the view opens with the summary.

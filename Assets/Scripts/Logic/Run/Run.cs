@@ -138,6 +138,8 @@ namespace GoodEnoughRepairs
         public int Credits { get { return credits; } }
         /// <summary>The current day, 1 to 7. During the day-ended phase it is the day that ended.</summary>
         public int Day { get { return day; } }
+        /// <summary>The number of days in a run (the GDD constant, 7).</summary>
+        public int TotalDays { get { return lastDay; } }
         public RunPhase Phase { get { return phase; } }
         public RunOutcome Outcome { get { return outcome; } }
         public bool IsOver { get { return phase == RunPhase.Over; } }
@@ -377,13 +379,74 @@ namespace GoodEnoughRepairs
     }
 
     /// <summary>
+    /// What the day label shows, as plain data: the day and the total days, both
+    /// read from the run. It takes the run's day when bound and follows the run's
+    /// day started event, so it never shows the next day while a summary is open.
+    /// The day view only displays it.
+    /// </summary>
+    public sealed class DayDisplay
+    {
+        /// <summary>Key of the label template in ui_text.json. {0} is the day, {1} the total.</summary>
+        public const string LabelKey = "day_label";
+
+        private Run run;
+
+        /// <summary>The day shown now.</summary>
+        public int Day { get; private set; }
+
+        /// <summary>The total days of the run, shown now.</summary>
+        public int Total { get; private set; }
+
+        /// <summary>Fires after Day or Total was set (also when bound): day, total.</summary>
+        public event Action<int, int> Changed;
+
+        /// <summary>Connects to a run (or a new run) and takes its day and total.</summary>
+        public void Bind(Run newRun)
+        {
+            Unbind();
+            run = newRun;
+            if (run == null) return;
+            run.DayStarted += OnDayStarted;
+            Set(run.Day, run.TotalDays);
+        }
+
+        /// <summary>Disconnects from the run.</summary>
+        public void Unbind()
+        {
+            if (run != null) run.DayStarted -= OnDayStarted;
+            run = null;
+        }
+
+        /// <summary>The label text for the shown day, from the content's template.</summary>
+        public string Label(ContentData content)
+        {
+            ContentData c = content ?? ContentData.Empty();
+            return c.Text(LabelKey, Day, Total);
+        }
+
+        private void OnDayStarted(int dayNumber, int ships)
+        {
+            Set(dayNumber, run != null ? run.TotalDays : Total);
+        }
+
+        private void Set(int dayNumber, int total)
+        {
+            Day = dayNumber;
+            Total = total;
+            Action<int, int> handler = Changed;
+            if (handler != null) handler(dayNumber, total);
+        }
+    }
+
+    /// <summary>
     /// What the end-of-day panel shows, as plain data: open or closed, the title
     /// key, which button is offered. The summary view only displays it and
     /// forwards its buttons. It calls the run's commands and holds no other rules.
     /// </summary>
     public sealed class SummaryPanelState
     {
-        public const string TitleDay = "summary_title";
+        /// <summary>Title template naming the day that ended. {0} is the day.</summary>
+        public const string TitleDay = "summary_day_title";
         public const string TitleWin = "run_end_title_win";
         public const string TitleBankrupt = "run_end_title_bankrupt";
 
@@ -420,6 +483,14 @@ namespace GoodEnoughRepairs
         {
             if (run != null) run.DayEnded -= OnDayEnded;
             run = null;
+        }
+
+        /// <summary>The title text now, from the content's template. Empty when closed.</summary>
+        public string TitleText(ContentData content)
+        {
+            if (Shown == null || string.IsNullOrEmpty(TitleKey)) return "";
+            ContentData c = content ?? ContentData.Empty();
+            return c.Text(TitleKey, Shown.Day);
         }
 
         private void OnDayEnded(DaySummary summary)
