@@ -8,8 +8,10 @@ namespace GoodEnoughRepairs
     /// It hides again (and clears the marker) when the player moves or bins a part,
     /// or when the day ends. It holds no rules and changes no game state.
     /// The line text is data from mechanic_lines.json, never written in code.
-    /// The line is written into the TextMesh every time the box shows, so a
-    /// TextKeyView on the same object (placeholder key) never leaves stale text.
+    /// The builder gives every text element a TextKeyView (placeholder key). This
+    /// view switches that TextKeyView off (when binding and on every show), so it
+    /// gets no Start and no reload refresh and can never write ui_text.json text
+    /// over the mechanic's line. The view works the same when there is none.
     /// </summary>
     public sealed class HintView : MonoBehaviour, ISampleView
     {
@@ -33,6 +35,7 @@ namespace GoodEnoughRepairs
             Unbind();
             run = newRun;
             inventory = inventoryView;
+            QuietKeyView();
             if (run != null)
             {
                 run.FallbackHint += OnHint;
@@ -60,8 +63,17 @@ namespace GoodEnoughRepairs
         /// <summary>Writes a line into the text element and shows the box. No marks are set.</summary>
         public void ShowLine(string line)
         {
+            QuietKeyView();
             if (lineText != null) lineText.text = line ?? "";
             Target.SetActive(true);
+        }
+
+        // Switches off a TextKeyView on the text element, so it cannot overwrite the line.
+        private void QuietKeyView()
+        {
+            if (lineText == null) return;
+            TextKeyView keyView = lineText.GetComponent<TextKeyView>();
+            if (keyView != null && keyView.enabled) keyView.enabled = false;
         }
 
         private void OnDestroy()

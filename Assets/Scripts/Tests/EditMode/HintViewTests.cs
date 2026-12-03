@@ -47,5 +47,18 @@ namespace GoodEnoughRepairs
             Assert.AreEqual("", text.text);
             Assert.IsFalse(go.activeSelf);
         }
+
+        [Test]
+        public void ShowLine_WithTextKeyView_SwitchesItOffAndKeepsTheLine()
+        {
+            TextKeyView keyView = go.AddComponent<TextKeyView>();
+            keyView.textKey = "placeholder";
+            keyView.textMesh = text;
+
+            view.ShowLine("Use the spare thruster.");
+
+            Assert.IsFalse(keyView.enabled);
+            Assert.AreEqual("Use the spare thruster.", text.text);
+        }
     }
 }
