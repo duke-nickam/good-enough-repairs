@@ -145,7 +145,7 @@ namespace GoodEnoughRepairs
     /// </summary>
     // Order -100 runs after InventoryView (-110): the drag-before-click rule needs it.
     [DefaultExecutionOrder(-100)]
-    public sealed class ShipView : MonoBehaviour
+    public sealed class ShipView : MonoBehaviour, ISampleView
     {
         private static readonly List<ShipView> active = new List<ShipView>();
 
@@ -232,6 +232,17 @@ namespace GoodEnoughRepairs
             buyRelease = commands;
             warning = warningView;
             RefreshButtons();
+        }
+
+        /// <summary>
+        /// Sample for screenshots: shows the first docked ship of the sample run,
+        /// with the sample conditions where given. The ship of the run is not changed.
+        /// </summary>
+        public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
+        {
+            Ship ship = SampleSupport.DockFirst(run);
+            Bind(run.Commands, null);
+            Show(ship, SampleSupport.SurplusMargin(balance), conditions);
         }
 
         private void Update()
@@ -441,7 +452,7 @@ namespace GoodEnoughRepairs
 
         /// <summary>
         /// Moves the ship so the center of its content bounds (TryGetContentBounds)
-        /// is at worldPoint, in X and Y. Used by both StationView and the prefab
+        /// is at worldPoint, in X and Y. Used by both the station view and the prefab
         /// builder, so they center the ship the same way.
         /// </summary>
         public void CenterOn(Vector3 worldPoint)

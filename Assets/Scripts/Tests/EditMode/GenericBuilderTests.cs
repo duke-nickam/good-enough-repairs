@@ -1,0 +1,291 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using GoodEnoughRepairs.EditorTools;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace GoodEnoughRepairs.Tests
+{
+    /// <summary>Tests of the generic rules of the prefab builder.</summary>
+    public sealed class GenericBuilderTests
+    {
+        private sealed class SampleDouble : ISampleView
+        {
+            public readonly List<string> Log;
+            public readonly string Name;
+            public Run LastRun;
+            public bool LastSubject;
+            public string LastDialog;
+            public int[] LastConditions;
+            public int Calls;
+
+            public SampleDouble(string name, List<string> log)
+            {
+                Name = name;
+                Log = log;
+            }
+
+            public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
+            {
+                Calls++;
+                LastRun = run;
+                LastSubject = isSubject;
+                LastDialog = dialog;
+                LastConditions = conditions;
+                Log.Add(Name);
+            }
+
+            public void CenterOn(Vector3 worldPoint)
+            {
+            }
+        }
+
+        private readonly List<GameObject> made = new List<GameObject>();
+
+        private GameObject Make(string name)
+        {
+            GameObject go = new GameObject(name);
+            made.Add(go);
+            return go;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            for (int i = 0; i < made.Count; i++)
+            {
+                if (made[i] != null) UnityEngine.Object.DestroyImmediate(made[i]);
+            }
+            made.Clear();
+        }
+
+        // ---- components found by type name
+
+        [Test]
+        public void FindComponentType_FindsUnityAndProjectTypesByName()
+        {
+            Assert.AreEqual(typeof(SpriteRenderer), PrefabSpecBuilder.FindComponentType("SpriteRenderer"));
+            Assert.AreEqual(typeof(TextKeyView), PrefabSpecBuilder.FindComponentType("TextKeyView"));
+            Assert.AreEqual(typeof(DayView), PrefabSpecBuilder.FindComponentType("DayView"));
+        }
+
+        [Test]
+        public void FindComponentType_UnknownOrNotAComponent_IsNull()
+        {
+            Assert.IsNull(PrefabSpecBuilder.FindComponentType("NoSuchComponentAnywhere"));
+            Assert.IsNull(PrefabSpecBuilder.FindComponentType("BalanceData"));
+            Assert.IsNull(PrefabSpecBuilder.FindComponentType(""));
+        }
+
+        [Test]
+        public void AddComponentByName_AddsByTypeName_AndOnlyOnce()
+        {
+            GameObject go = Make("A");
+            PrefabSpecBuilder.AddComponentByName(go, "DayView", 0, "t");
+            PrefabSpecBuilder.AddComponentByName(go, "DayView", 0, "t");
+            Assert.AreEqual(1, go.GetComponents<DayView>().Length);
+        }
+
+        [Test]
+        public void AddComponentByName_UnknownName_Throws()
+        {
+            GameObject go = Make("A");
+            Assert.Throws<InvalidOperationException>(
+                () => PrefabSpecBuilder.AddComponentByName(go, "NoSuchComponentAnywhere", 0, "t"));
+        }
+
+        [Test]
+        public void ApplyComponentList_RemovesProjectComponentsNotListed()
+        {
+            GameObject go = Make("A");
+            go.AddComponent<CreditsView>();
+            go.AddComponent<DayView>();
+            SpecObject o = new SpecObject();
+            o.name = "A";
+            o.components = new[] { "DayView" };
+            PrefabSpecBuilder.ApplyComponentList(go, o, "t");
+            Assert.IsNull(go.GetComponent<CreditsView>());
+            Assert.IsNotNull(go.GetComponent<DayView>());
+        }
+
+        [Test]
+        public void ApplyComponentList_LeavesNonProjectComponentsAlone()
+        {
+            GameObject go = Make("A");
+            go.AddComponent<SpriteRenderer>();
+            go.AddComponent<CreditsView>();
+            SpecObject o = new SpecObject();
+            o.name = "A";
+            o.components = new string[0];
+            PrefabSpecBuilder.ApplyComponentList(go, o, "t");
+            Assert.IsNotNull(go.GetComponent<SpriteRenderer>());
+            Assert.IsNull(go.GetComponent<CreditsView>());
+        }
+
+        // ---- station fields by name
+
+        [Test]
+        public void ConnectStationField_SetsComponentFieldByName()
+        {
+            GameObject stationGo = Make("Station");
+            Component station = stationGo.AddComponent<StationView>();
+            GameObject instance = Make("Ship");
+            ShipView ship = instance.AddComponent<ShipView>();
+
+            Assert.IsTrue(PrefabSpecBuilder.ConnectStationField(station, "bay1View", instance, "t"));
+            Assert.AreSame(ship, ((StationView)station).bay1View);
+            Assert.IsFalse(PrefabSpecBuilder.ConnectStationField(station, "bay1View", instance, "t"));
+        }
+
+        [Test]
+        public void ConnectStationField_GameObjectField_GetsTheObject()
+        {
+            GameObject stationGo = Make("Station");
+            Component station = stationGo.AddComponent<StationView>();
+            GameObject instance = Make("Box");
+
+            Assert.IsTrue(PrefabSpecBuilder.ConnectStationField(station, "bay2Empty", instance, "t"));
+            Assert.AreSame(instance, ((StationView)station).bay2Empty);
+        }
+
+        [Test]
+        public void ConnectStationField_MissingField_Throws()
+        {
+            GameObject stationGo = Make("Station");
+            Component station = stationGo.AddComponent<StationView>();
+            GameObject instance = Make("Ship");
+            instance.AddComponent<ShipView>();
+            Assert.Throws<InvalidOperationException>(
+                () => PrefabSpecBuilder.ConnectStationField(station, "noSuchField", instance, "t"));
+        }
+
+        [Test]
+        public void ConnectStationField_InstanceWithoutTheComponent_Throws()
+        {
+            GameObject stationGo = Make("Station");
+            Component station = stationGo.AddComponent<StationView>();
+            GameObject instance = Make("Plain");
+            Assert.Throws<InvalidOperationException>(
+                () => PrefabSpecBuilder.ConnectStationField(station, "bay1View", instance, "t"));
+        }
+
+        [Test]
+        public void SpecFile_StationFieldsAreReadFromJson()
+        {
+            string json = "{\"prefabPath\":\"Assets/X.prefab\",\"root\":{\"name\":\"X\"}," +
+                "\"scene\":{\"path\":\"Assets/S.unity\",\"station_component\":\"MyStation\"," +
+                "\"stationField\":\"someField\"," +
+                "\"bays\":[{\"bay\":1,\"stationField\":\"f1\",\"station_component\":\"Other\"}]}}";
+            PrefabSpec spec = JsonUtility.FromJson<PrefabSpec>(json);
+            Assert.AreEqual("MyStation", spec.scene.station_component);
+            Assert.AreEqual("someField", spec.scene.stationField);
+            Assert.AreEqual("f1", spec.scene.bays[0].stationField);
+            Assert.AreEqual("Other", spec.scene.bays[0].station_component);
+        }
+
+        // ---- part names and colors read by name
+
+        [Test]
+        public void PartIndex_ReadsEnumNames_InGameOrder()
+        {
+            PartType[] all = PartTypes.All;
+            for (int i = 0; i < all.Length; i++)
+            {
+                Assert.AreEqual(i, PrefabSpecBuilder.PartIndex(all[i].ToString()));
+            }
+            Assert.AreEqual(-1, PrefabSpecBuilder.PartIndex("Bogus"));
+            Assert.AreEqual(-1, PrefabSpecBuilder.PartIndex("0"));
+            Assert.AreEqual(-1, PrefabSpecBuilder.PartIndex(""));
+        }
+
+        [Test]
+        public void ParseColor_ReadsBarColorsByName_AnyCase()
+        {
+            Assert.AreEqual(BarColors.Below, PrefabSpecBuilder.ParseColor("below", "t", "o"));
+            Assert.AreEqual(BarColors.Surplus, PrefabSpecBuilder.ParseColor("Surplus", "t", "o"));
+            Assert.AreEqual(BarColors.Track, PrefabSpecBuilder.ParseColor("TRACK", "t", "o"));
+            Assert.AreEqual(BarColors.Panel, PrefabSpecBuilder.ParseColor("panel", "t", "o"));
+        }
+
+        [Test]
+        public void ParseColor_HexEmptyAndBad()
+        {
+            Assert.AreEqual(Color.white, PrefabSpecBuilder.ParseColor("", "t", "o"));
+            Color red = PrefabSpecBuilder.ParseColor("#FF0000", "t", "o");
+            Assert.AreEqual(1f, red.r, 0.001f);
+            Assert.AreEqual(0f, red.g, 0.001f);
+            Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.ParseColor("nocolor", "t", "o"));
+            Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.ParseColor("#zzz", "t", "o"));
+            // A static member of BarColors that is not a color is not a color name.
+            Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.ParseColor("ColorOf", "t", "o"));
+        }
+
+        // ---- samples reach the views through ISampleView
+
+        [Test]
+        public void ShowSamples_PassesOptions_SubjectsLast_OwnRuns()
+        {
+            BalanceData balance = PrefabSpecBuilder.LoadBalance();
+            if (balance == null) Assert.Inconclusive("balance.json could not be loaded");
+            ContentData content = PrefabSpecBuilder.LoadContent();
+
+            List<string> log = new List<string>();
+            SampleDouble a = new SampleDouble("a", log);
+            SampleDouble subject = new SampleDouble("subject", log);
+            SampleDouble b = new SampleDouble("b", log);
+            int[] conditions = { 35, -1, -1, -1, 100 };
+
+            PrefabSpecBuilder.ShowSamples(new ISampleView[] { a, subject, b },
+                new ISampleView[] { subject }, balance, content, "buy", conditions);
+
+            Assert.AreEqual(new[] { "a", "b", "subject" }, log.ToArray());
+            Assert.IsFalse(a.LastSubject);
+            Assert.IsFalse(b.LastSubject);
+            Assert.IsTrue(subject.LastSubject);
+            Assert.AreEqual("buy", a.LastDialog);
+            Assert.AreEqual("buy", subject.LastDialog);
+            Assert.AreSame(conditions, a.LastConditions);
+            Assert.AreSame(conditions, subject.LastConditions);
+            Assert.IsNotNull(a.LastRun);
+            Assert.AreNotSame(a.LastRun, b.LastRun);
+            Assert.AreNotSame(a.LastRun, subject.LastRun);
+            Assert.AreEqual(1, a.Calls);
+            Assert.AreEqual(1, subject.Calls);
+        }
+
+        [Test]
+        public void ShowSamples_EmptyDialog_MeansRelease()
+        {
+            BalanceData balance = PrefabSpecBuilder.LoadBalance();
+            if (balance == null) Assert.Inconclusive("balance.json could not be loaded");
+            ContentData content = PrefabSpecBuilder.LoadContent();
+
+            List<string> log = new List<string>();
+            SampleDouble only = new SampleDouble("only", log);
+            PrefabSpecBuilder.ShowSamples(new ISampleView[] { only }, new ISampleView[] { only },
+                balance, content, "", null);
+            Assert.AreEqual("release", only.LastDialog);
+            Assert.IsTrue(only.LastSubject);
+        }
+
+        // ---- the builder source names no game view
+
+        [Test]
+        public void BuilderSource_NamesNoGameViewAndNoDefaultField()
+        {
+            string path = PrefabSpecBuilder.BuilderSourceFile();
+            if (!File.Exists(path)) Assert.Inconclusive("builder source not found: " + path);
+            string text = File.ReadAllText(path);
+            string[] banned =
+            {
+                "ShipView", "InventoryView", "WarningView", "CreditsView", "DayView", "DaySummaryView",
+                "StationView", "bay1View", "bay2View", "bay3View"
+            };
+            for (int i = 0; i < banned.Length; i++)
+            {
+                Assert.IsFalse(text.Contains(banned[i]), "the builder names " + banned[i]);
+            }
+        }
+    }
+}

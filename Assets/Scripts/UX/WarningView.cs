@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
@@ -79,7 +80,7 @@ namespace GoodEnoughRepairs
         /// <summary>Adds an event system with the Input System UI module when the scene has none.</summary>
         public static void EnsureEventSystem()
         {
-            if (Object.FindFirstObjectByType<EventSystem>(FindObjectsInactive.Include) != null) return;
+            if (UnityEngine.Object.FindFirstObjectByType<EventSystem>(FindObjectsInactive.Include) != null) return;
             GameObject go = new GameObject("EventSystem");
             go.AddComponent<EventSystem>();
             go.AddComponent<InputSystemUIInputModule>();
@@ -111,7 +112,7 @@ namespace GoodEnoughRepairs
     /// itself and nothing is bought.
     /// </summary>
     [DefaultExecutionOrder(-200)]
-    public sealed class WarningView : MonoBehaviour
+    public sealed class WarningView : MonoBehaviour, ISampleView
     {
         private enum Kind
         {
@@ -263,6 +264,39 @@ namespace GoodEnoughRepairs
             Close();
             buyRelease = commands;
             content = contentData;
+        }
+
+        /// <summary>
+        /// Sample for screenshots. Only the subject opens the dialog, on the first
+        /// docked ship of the sample run: the buy warning when dialog is "buy", the
+        /// release warning otherwise. A view that is not the subject is closed.
+        /// </summary>
+        public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
+        {
+            Close();
+            if (!isSubject) return;
+
+            Ship target = SampleSupport.DockFirst(run);
+            Bind(run.Commands, TextKeyView.Shared);
+            if (dialog == "buy")
+            {
+                bool opened = false;
+                PartType[] types = PartTypes.All;
+                for (int i = 0; i < types.Length && !opened; i++)
+                {
+                    opened = OpenBuy(target, types[i]);
+                }
+                if (!opened) throw new InvalidOperationException("The sample ship has no slot that can be bought.");
+            }
+            else if (!OpenRelease(target))
+            {
+                throw new InvalidOperationException("The sample ship cannot be released.");
+            }
+        }
+
+        /// <summary>Nothing to center.</summary>
+        public void CenterOn(Vector3 worldPoint)
+        {
         }
 
         /// <summary>Opens the buy warning if the slot can be bought. Returns whether it opened.</summary>
