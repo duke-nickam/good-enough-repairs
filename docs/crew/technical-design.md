@@ -16,7 +16,7 @@ All code is under `Assets/Scripts`, one subfolder per assembly. Each assembly ha
 |---|---|---|---|
 | `Logic/` | `GoodEnoughRepairs.Logic` (`noEngineReferences` on) | all rules, one subfolder per system (below) | nothing |
 | `Data/` | `GoodEnoughRepairs.Data` | the data asset `GameDataAsset` and the loaders `BalanceLoader`, `ContentLoader` | Logic, UnityEngine |
-| `UX/` | `GoodEnoughRepairs.UX` | the show layer's view scripts (Programmer) | Logic, Data |
+| `UX/` | `GoodEnoughRepairs.UX` | the show layer's view scripts (Programmer) | Logic, Data, Unity.InputSystem, UnityEngine.UI |
 | `Bots/` | `GoodEnoughRepairs.Bots` | the QA Playtester's buyer and swapper bots | Logic, Data |
 | `Tests/EditMode/` | `GoodEnoughRepairs.Tests.EditMode` | EditMode tests (not in the build) | Logic, Data, UX, Editor (tests of the show layer and of Editor tools need them) |
 
@@ -62,14 +62,37 @@ One `Run` object holds the whole game state. It has no hidden inputs.
 
 - **Inputs:** a `BalanceData`, a `ContentData` and a seed. The same three give the same run.
 - **Randomness:** separate `System.Random` streams are derived from the seed: one for ships, one for the junkyard. Mechanic lines use their own `Random` (`ContentData` already takes one), so choosing a line never changes the game's outcome.
-- **Time:** the run has its own clock in milliseconds, moved only by `Advance(ms)`. The show layer calls it with real frame time. A bot or test calls it with `playerActionMs`, `shipTurnoverMs` and `dayStartLandingMs` from `balance.json`. Nothing reads real time.
-- **Ship arrivals:** a ship is created just before it enters the screen, never earlier. Waiting ships are not visible to the player and do not exist in the state. On a busy day, arrival times follow `shipEverySeconds`; when the countdown reaches 0, ships that have not yet entered never come and pay nothing. Docked ships are finished, and the day ends when the last one is released.
+- **Time (today):** the run has no clock yet. No class in Logic has a method that moves time in milliseconds, and `Run` has no `Advance`. Nothing in Logic reads `playerActionMs`, `shipTurnoverMs`, `dayStartLandingMs` or `shipEverySeconds`. Ship docking needs 0 ms: see Ship arrivals. Nothing reads real time.
+  - **Planned, not built yet (epic #61, busy days with countdown, GDD "Win/lose conditions & progression"):** the run gets its own clock in milliseconds. The show layer moves it with real frame time; a bot or test moves it with `playerActionMs`, `shipTurnoverMs` and `dayStartLandingMs` from `balance.json`. The method name and signature are set by that epic.
+- **Ship arrivals (today):** every day is a quiet day with a fixed ship count from `balance.json` (`Run.ShipsInDay`). `Run.StartDay()` charges upkeep, fires `DayStarted`, then docks ships at once (0 ms), one by one, until the bays are full or all of the day's ships exist. A release docks the next ship at once, inside the run's `ShipReleased` handler. A ship is created by `ShipFactory.Create` just before it docks, never earlier. The day ends when the last ship is released. The GDD line "as soon as a released ship leaves the screen, the next ship enters" is show-layer animation time and does not change this.
+  - **Events:** `DockingBays.ShipDocked` is `event Action<Ship, int>` (the ship and its bay), reached as `run.Bays.ShipDocked`. `DockingBays.ShipLeft` is `event Action<Ship, int>` (the ship and the bay it left), reached as `run.Bays.ShipLeft`. `BuyRelease.ShipReleased` is `event Action<ReleaseResult>` (net result and penalty fills), reached as `run.Commands.ShipReleased`. On a release they fire in this order: `ShipLeft`, then `ShipReleased`, then `ShipDocked` for the next ship.
+  - **Planned, not built yet (epic #61):** on a busy day, arrival times follow `shipEverySeconds`; when the countdown reaches 0, ships that have not yet entered never come and pay nothing. Waiting ships are not visible to the player and do not exist in the state. Docked ships are finished, and the day ends when the last one is released.
 - **Commands:** one method per player action (GDD table): move part (swap on an occupied slot, snap back on a full inventory), salvage, bin, buy, release, plus start the day and continue. Each returns a result with a reason when refused. Nothing throws on a bad move.
 - **Previews:** read-only methods give the numbers behind the warnings: the buy price and whether the old part would be binned, and the release net result (payment minus penalty parts). The UI shows these and never works them out itself.
 - **Day flow:** day start (brief from `day_briefs.json`, junkyard open), play, day end summary, then the next day or run end. Upkeep is charged at the start of the day. Bankruptcy is checked only at day end. A ship can always be released.
 - **Reading state:** bays, ships, parts, inventory, junkyard, credits, clock and the day's countdown or ships left, as read-only views.
 
-A bot loop: create the run, then repeat read state, call commands, `Advance`, until the run ends. `agents/checks/simulate.py` is the reference for the rules and the time model. The C# must give the same results for the same rules, including its rounding of the penalty price (the shop price times 120%, rounded half up).
+A bot loop: create the run, then repeat read state, call commands (`Advance` is planned, not built yet: see Time), until the run ends. `agents/checks/simulate.py` is the reference for the rules and the time model. The C# must give the same results for the same rules, including its rounding of the penalty price (the shop price times 120%, rounded half up).
+
+**Example for a test (today's API):** get 3 docked ships from a fixed seed, release one, see it leave. No clock step is needed, because `StartDay()` docks at once. It needs day 1 to have at least 3 ships in `balance.json`.
+
+```csharp
+Run run = RunFactory.Create(balance, content, 1); // any fixed seed
+Ship leftShip = null;
+int leftBay = -1;
+run.Bays.ShipLeft += (ship, bay) => { leftShip = ship; leftBay = bay; };
+
+RunResult started = run.StartDay();               // docks ships at once
+Assert.IsTrue(started.Success);
+Assert.AreEqual(run.Bays.BayCount, run.Bays.Ships.Length);
+Assert.IsTrue(run.Bays.IsFull);
+
+Ship first = run.Bays.GetShip(0);
+ReleaseResult released = run.Release(first);
+Assert.IsTrue(released.Success);
+Assert.AreSame(first, leftShip);
+Assert.AreEqual(0, leftBay);
+```
 
 ## 6. Loading balance.json and content
 

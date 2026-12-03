@@ -93,8 +93,9 @@ namespace GoodEnoughRepairs
     /// BuyRelease.Release; Cancel closes the dialog and changes nothing.
     ///
     /// Every release goes through RequestRelease (or OpenRelease): a ship with
-    /// nothing empty or weak is released at once through the release command, any
-    /// other ship opens the release warning first. There is no other release path.
+    /// nothing empty or weak is released at once through the release command (the
+    /// GDD shows a warning only when a slot is empty or too weak), any other ship
+    /// opens the release warning first. There is no other release path.
     ///
     /// All words come from ui_text.json, shown in text elements on the prefab
     /// (TextKeyView). Only the lines that apply to the open warning are shown:
@@ -104,9 +105,10 @@ namespace GoodEnoughRepairs
     /// without a linked text element is not shown.
     ///
     /// Confirm and Cancel are UI buttons (clicked from code), and a click blocker
-    /// is shown with the dialog so nothing behind it gets UI clicks. There is no
-    /// OnGUI. If the ship leaves, or the slot is no longer buyable, the dialog
-    /// closes by itself and nothing is bought.
+    /// is shown with the dialog so nothing behind it gets UI clicks. The ship and
+    /// inventory views check AnyOpen, so sprite clicks and drags are blocked too.
+    /// If the ship leaves, or the slot is no longer buyable, the dialog closes by
+    /// itself and nothing is bought.
     /// </summary>
     [DefaultExecutionOrder(-200)]
     public sealed class WarningView : MonoBehaviour
@@ -119,6 +121,14 @@ namespace GoodEnoughRepairs
         }
 
         private const int LineCount = 6;
+
+        private static int openCount;
+
+        /// <summary>True while any warning dialog is open. Other views ignore the pointer then.</summary>
+        public static bool AnyOpen
+        {
+            get { return openCount > 0; }
+        }
 
         [Header("Sprites")]
         [Tooltip("Child object that holds the dialog. It is hidden until a warning opens.")]
@@ -242,6 +252,7 @@ namespace GoodEnoughRepairs
 
         private void OnDestroy()
         {
+            Close();
             if (confirmUiButton != null) confirmUiButton.onClick.RemoveListener(Confirm);
             if (cancelUiButton != null) cancelUiButton.onClick.RemoveListener(Cancel);
         }
@@ -333,6 +344,7 @@ namespace GoodEnoughRepairs
         /// <summary>Closes the dialog.</summary>
         public void Close()
         {
+            if (kind != Kind.None) openCount--;
             kind = Kind.None;
             ship = null;
             buyPreview = null;
@@ -350,6 +362,7 @@ namespace GoodEnoughRepairs
 
         private void SetOpen(Kind k)
         {
+            if (kind == Kind.None) openCount++;
             kind = k;
             if (titleText != null) titleText.SetKey(TitleKey());
             if (confirmText != null) confirmText.SetKey(ConfirmKey());
