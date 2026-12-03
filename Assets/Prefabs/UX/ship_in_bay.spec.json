@@ -174,12 +174,13 @@
   ],
   "scene": {
     "path": "Assets/Scenes/Main.unity",
+    "station_component": "StationView",
     "refWidth": 1280, "refHeight": 720,
     "contentHeight": 4.1, "offsetY": 0,
     "bays": [
-      { "bay": 1, "anchor": "Bay1" },
-      { "bay": 2, "anchor": "Bay2" },
-      { "bay": 3, "anchor": "Bay3" }
+      { "bay": 1, "anchor": "Bay1", "stationField": "bay1View" },
+      { "bay": 2, "anchor": "Bay2", "stationField": "bay2View" },
+      { "bay": 3, "anchor": "Bay3", "stationField": "bay3View" }
     ],
     "screenshot": "ship_in_bay.png",
     "sampleConditions": [

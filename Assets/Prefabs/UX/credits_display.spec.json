@@ -19,6 +19,7 @@
   ],
   "scene": {
     "path": "Assets/Scenes/Main.unity",
+    "station_component": "StationView",
     "stationField": "creditsView",
     "worldX": 6.7, "worldY": 4.3, "worldScale": 0.8,
     "screenshot": "credits_display.png"

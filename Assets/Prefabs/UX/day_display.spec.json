@@ -19,6 +19,7 @@
   ],
   "scene": {
     "path": "Assets/Scenes/Main.unity",
+    "station_component": "StationView",
     "stationField": "dayView",
     "worldX": 3.0, "worldY": 4.3, "worldScale": 0.8
   }
