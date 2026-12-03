@@ -156,6 +156,7 @@
   ],
   "scene": {
     "path": "Assets/Scenes/Main.unity",
+    "station_component": "StationView",
     "stationField": "inventoryView",
     "worldX": 5, "worldY": -2.24, "worldScale": 0.8,
     "screenshot": "inventory_panel.png",

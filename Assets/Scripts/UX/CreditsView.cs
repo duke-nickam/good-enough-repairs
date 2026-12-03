@@ -9,7 +9,7 @@ namespace GoodEnoughRepairs
     /// shows it. The text element (key "credits", {0} is the total) gets its
     /// words from ui_text.json through its TextKeyView.
     /// </summary>
-    public sealed class CreditsView : MonoBehaviour
+    public sealed class CreditsView : MonoBehaviour, ISampleView
     {
         [Tooltip("Text element with key credits. This view sets the number.")]
         public TextKeyView creditsText;
@@ -32,6 +32,17 @@ namespace GoodEnoughRepairs
                 hooked = true;
             }
             display.Bind(newRun);
+        }
+
+        /// <summary>Sample for screenshots: the credits of the sample run.</summary>
+        public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
+        {
+            Bind(run);
+        }
+
+        /// <summary>Nothing to center.</summary>
+        public void CenterOn(Vector3 worldPoint)
+        {
         }
 
         private void OnDestroy()

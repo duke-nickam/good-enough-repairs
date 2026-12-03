@@ -68,6 +68,7 @@
   ],
   "scene": {
     "path": "Assets/Scenes/Main.unity",
+    "station_component": "StationView",
     "stationField": "summaryView",
     "worldX": 0, "worldY": -0.6, "worldScale": 1.2,
     "screenshot": "day_summary.png"

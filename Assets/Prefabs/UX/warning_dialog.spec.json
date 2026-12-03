@@ -75,6 +75,7 @@
   ],
   "scene": {
     "path": "Assets/Scenes/Main.unity",
+    "station_component": "StationView",
     "stationField": "warningView",
     "worldX": 0, "worldY": 0, "worldScale": 1,
     "screenshot": "warning_dialog.png",

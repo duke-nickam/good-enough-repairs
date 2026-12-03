@@ -16,6 +16,7 @@
   "links": [],
   "scene": {
     "path": "Assets/Scenes/Main.unity",
+    "station_component": "StationView",
     "bays": [
       { "bay": 1, "anchor": "Bay1", "stationField": "bay1Empty" },
       { "bay": 2, "anchor": "Bay2", "stationField": "bay2Empty" },

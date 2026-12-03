@@ -9,7 +9,7 @@ namespace GoodEnoughRepairs
     /// day_label, {0} is the day, {1} the total) gets its words from
     /// ui_text.json through its TextKeyView.
     /// </summary>
-    public sealed class DayView : MonoBehaviour
+    public sealed class DayView : MonoBehaviour, ISampleView
     {
         [Tooltip("Text element with key day_label. This view sets the day and the total.")]
         public TextKeyView dayText;
@@ -38,6 +38,17 @@ namespace GoodEnoughRepairs
                 hooked = true;
             }
             display.Bind(newRun);
+        }
+
+        /// <summary>Sample for screenshots: the day of the sample run.</summary>
+        public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
+        {
+            Bind(run);
+        }
+
+        /// <summary>Nothing to center.</summary>
+        public void CenterOn(Vector3 worldPoint)
+        {
         }
 
         private void OnDestroy()

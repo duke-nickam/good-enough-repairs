@@ -2,539 +2,235 @@
  * PREFAB SPEC BUILDER
  *
  * Turns a prefab spec (a JSON file) into a prefab. It can also place instances
- * in a scene, connect them to StationView fields, show a docked sample ship (or a
- * sample inventory, a sample warning dialog, a sample credits counter or a sample
- * day summary) in edit mode and save a screenshot outside the project.
+ * in a scene, connect them to fields of a station component, show sample content
+ * in edit mode and save a screenshot outside the project.
+ *
+ * The builder is game-neutral. It names no game view. It finds components by
+ * their type name, and it asks views to show their own sample content through
+ * the interface ISampleView. Its only UX building blocks are ISampleView,
+ * TextKeyView (text elements), BarColors (named colors) and UiParts (canvas,
+ * image, button, event system).
  *
  * HOW TO RUN
  *   PrefabSpecBuilder.BuildAll()          builds every *.spec.json under Assets/
  *                                         (Unity batch mode:
  *                                         -executeMethod GoodEnoughRepairs.EditorTools.PrefabSpecBuilder.BuildAll)
- *   PrefabSpecBuilder.BuildSpecAt(path)   builds one spec file from the given path,
- *                                         for example "Assets/Prefabs/UX/ship_in_bay.spec.json".
+ *   PrefabSpecBuilder.BuildSpecAt(path)   builds one spec file from the given path.
  *                                         The path may be a changed copy of a spec.
  *   PrefabSpecBuilder.Build(specPath)     the same as BuildSpecAt (kept for old callers)
  *
- * The sample ship and the mechanic's lines in screenshots come from the JSON files
- * in Assets/GameData (balance.json and content/), read as plain files and parsed.
+ * Game data (balance.json and content/ in Assets/GameData) is read as plain
+ * files and parsed.
  *
- * The builder prints "MADE: <path>" for every sprite PNG, prefab and scene it
- * handled and "SCREENSHOT: <absolute path>" for every screenshot. A prefab or scene
- * that needed no change is also reported with "UNCHANGED: <path>" and its file is
- * not written. A bad spec stops the build with an error that names the spec file.
- * It never saves a half prefab. Every build reads the spec file from disk and
- * refreshes the asset database first, so a shot always comes from the current specs.
- *
- * ONE LINE PER SPEC, AND SCREENSHOTS ONLY FOR CHANGED SPECS
- *   After each spec the builder prints one line:
+ * OUTPUT
+ *   "MADE: <path>" for every sprite PNG, prefab and scene handled, "UNCHANGED:
+ *   <path>" when a prefab or scene needed no change (its file is not written),
+ *   "SCREENSHOT: <absolute path>" for every screenshot. After each spec one line:
  *     "BUILT: <spec path> (screenshot taken)"
- *     "BUILT: <spec path> (no screenshot)"      changed, but no screenshot asked for
- *     "SKIPPED (unchanged): <spec path>"        nothing changed, no screenshot taken
- *   A spec counts as changed when its prefab was made new, the in-place patch
- *   changed the prefab (a property, an object added or removed, a link), a sprite
- *   file or its import settings were made or fixed, or the scene changed (an
- *   instance added, removed, moved or scaled, a Station instance added, or a
- *   StationView link set).
- *   A spec with a screenshot is photographed when it changed, when no earlier
- *   shot of it exists in the temp folder ger_shots (outside the project), or when
- *   a game data file (balance.json or a file in content/) or the builder's own
- *   source (Assets/Editor/PrefabSpecBuilder.cs) is newer than the earlier shot,
- *   so a text change in ui_text.json, or a change in how the builder shows a
- *   sample, always gives a new shot. A spec that did not change, has its shot and
- *   has nothing newer is not photographed.
- *   Nothing is stored in the project for this, so an unchanged build leaves no
- *   Git diff.
- *   To photograph everything again, delete the ger_shots folder in the system temp
- *   folder. The decision is ScreenshotDecision.ShouldPhotograph.
+ *     "BUILT: <spec path> (no screenshot)"
+ *     "SKIPPED (unchanged): <spec path>"
+ *   A bad spec stops the build with an error that names the spec file. A half
+ *   prefab is never saved. Every build reads the spec from disk and refreshes the
+ *   asset database first.
  *
- * TEXT IN SCREENSHOTS
- *   Before a shot, the builder loads the content files (once) and then refreshes
- *   every text element (TextKeyView) in the open scene, hidden panels included.
- *   Text elements that no view fills itself (for example the summary title, note
- *   and button labels) then show their ui_text.json string, not the raw [key]. The
- *   views fill their own number lines after that. The refresh is done after the
- *   scene is saved and the scene is loaded again afterwards, so it is not saved.
- *   In every shot, a DayView and a CreditsView in the scene are bound to a sample
- *   run (day 1 of 7, the starting credits from balance.json), so the day label
- *   reads "Day 1 of 7" and the credits "Credits: <number>", never the raw
- *   template. The words come from the day_label and credits keys of ui_text.json.
+ * SCREENSHOTS ONLY WHEN NEEDED
+ *   A spec with a screenshot is photographed when it changed, when no earlier
+ *   shot exists in the temp folder ger_shots (outside the project), or when a game
+ *   data file (balance.json or a file in content/) or the builder's own source is
+ *   newer than the earlier shot. Nothing is stored in the project for this, so an
+ *   unchanged build leaves no Git diff. To photograph everything again, delete the
+ *   ger_shots folder in the system temp folder. The decision is
+ *   ScreenshotDecision.ShouldPhotograph.
  *
  * UNCHANGED BUILD WRITES NOTHING
- *   A build with a spec that has not changed leaves the prefab files, the scene
- *   file and the sprite import settings (.meta) as they are, byte for byte:
- *   - A prefab is saved only when the patch really changed it (the content is
- *     compared before and after the patch).
- *   - The scene is saved only when an instance was added, removed, moved or
- *     scaled, a Station instance was added, or a StationView link, the camera or
- *     the event system changed.
- *   - A sprite is re-imported only when an import setting differs.
- *   When a screenshot is taken, it shows sample data in the open scene and
- *   then loads the scene again from disk without saving.
+ *   A prefab is saved only when the patch really changed it. The scene is saved
+ *   only when an instance or a station field changed. A sprite is re-imported only
+ *   when an import setting differs.
  *
  * UPDATE, NOT REBUILD
- *   The builder works like a person editing the prefab:
- *   - If the prefab does not exist yet, it is built from scratch.
- *   - If it exists, it is opened and compared with the spec. Objects are matched
- *     by their name path from the root, for example "Slot1/Slot1_Fill".
- *     Only properties that differ are set (position, scale, sprite, color,
- *     sorting order, text settings, components, links, hidden flag). Objects that
- *     stay keep their identity: the same object and the same components, never
- *     recreated.
- *   - An object that is new in the spec is added alone. An object in the prefab
- *     that the spec does not list (gone from the spec, renamed, moved to another
- *     parent, or added by hand) is removed alone. A rename or a move counts as
- *     remove and add.
- *   - Child order follows the spec order.
- *   - Components: ShipView, InventoryView, WarningView, CreditsView, DayView,
- *     DaySummaryView, SpriteRenderer and text (TextMesh and TextKeyView) are
- *     removed when the spec no longer asks for them. Canvas, Image and Button are
- *     added when missing but not removed, so remove the object instead.
+ *   - A missing prefab is built from scratch. An existing prefab is opened and
+ *     compared with the spec. Objects are matched by their name path from the
+ *     root, for example "Slot1/Slot1_Fill". Only differing properties are set.
+ *     Objects that stay keep their identity.
+ *   - An object new in the spec is added alone. An object the spec does not list
+ *     is removed alone. A rename or a move counts as remove and add. Child order
+ *     follows the spec order.
  *   - Links are set when they differ. A link dropped from the spec is not cleared
  *     unless its target object is removed.
- *   - A spec error stops the build before the prefab is saved.
- *   In the scene, the instance with the right name that is an instance of the
- *   prefab is kept: only its position and scale are set when they differ, and the
- *   StationView connection is set. A missing instance is added. An instance that
- *   the spec no longer lists (for example a bay that is gone) is removed alone.
- *   The prefab or a scene instance is never deleted and rebuilt as a whole when it
- *   exists. The scene file itself must exist (the builder never creates scenes).
+ *   - In the scene, the instance with the right name that is an instance of the
+ *     prefab is kept: only position, scale and station fields are set when they
+ *     differ. A missing instance is added. An instance the spec no longer lists
+ *     is removed alone. The scene file must exist (the builder never creates scenes).
+ *
+ * COMPONENT RULES (GENERIC)
+ *   - A component named in "components" is found by its type name in the
+ *     project's assemblies: a type in the project's namespace (GoodEnoughRepairs)
+ *     wins, then any other Unity component type with that name. An unknown name,
+ *     or a name that is not a component, stops the build.
+ *   - Project components (types in the project's namespace) that are on an object
+ *     but not listed in its "components" are removed. A TextKeyView is kept when
+ *     the object has a "textKey". SpriteRenderer, text (TextMesh) and anything
+ *     outside the project's namespace are not touched by this rule, except that a
+ *     SpriteRenderer is removed when there is no "sprite" and it is not listed.
+ *   - Three names are built through UiParts: "Canvas" (a world-space canvas with a
+ *     raycaster at the object's sortingOrder), "Image" (a see-through image that
+ *     blocks clicks, size 1 unit times the object's scale, under a "Canvas") and
+ *     "Button" (a see-through button, same size rule). They are added when
+ *     missing and never removed, so remove the object instead.
+ *   - When the prefab in the scene has a canvas, the builder adds an event system
+ *     (Input System UI module) if the scene has none.
  *
  * SPEC FILE RULES
  *   - File name ends with ".spec.json", anywhere under Assets/.
  *   - JSON that Unity's JsonUtility can read: objects and arrays, no dictionaries.
  *   - Leave a field out to get its default. Text defaults to "", numbers to 0,
  *     flags to false.
- *   - Object names must not contain "/" (it is the path separator).
- *   - Colors are text: "#RRGGBB" or "#RRGGBBAA", or one of these names from the
- *     game's BarColors: "below", "passes", "surplus", "track", "marker", "panel".
- *     No color (empty) means white.
+ *   - Object names must not contain "/".
+ *   - Colors are text: "#RRGGBB", "#RRGGBBAA", or the name of a color field of
+ *     BarColors (any letter case, for example "track"). No color means white.
+ *     A name that is not a color field of BarColors stops the build.
  *
  * SPEC FIELDS
- *   prefabPath    (required) where the prefab is written, for example
- *                 "Assets/Prefabs/UX/ShipInBay.prefab"
+ *   prefabPath    (required) where the prefab is written, ending in ".prefab"
  *   sprites[]     sprite files used by the objects:
  *       key            name the objects use to point at it (required)
- *       path           PNG path under Assets/ (required). If the file is missing, the
- *                      builder makes a plain white 4x4 placeholder. The Artist's real
- *                      PNG replaces it later. The builder sets the import settings
- *                      below on the file either way.
- *       pivotX, pivotY pivot in 0-1 (0.5 and 0.5 is the center, 0 and 0.5 is the
- *                      left edge). Default 0 and 0, so write both.
+ *       path           PNG path under Assets/ (required). A missing file gets a
+ *                      white 4x4 placeholder. The import settings are set either way.
+ *       pivotX, pivotY pivot in 0-1 (default 0 and 0, so write both)
  *       pixelsPerUnit  pixels per world unit (required, more than 0)
- *   root          (required) the top object of the prefab. Same fields as an object
- *                 below, but without "parent".
+ *   root          (required) the top object. Same fields as an object, no "parent".
  *   objects[]     children, in order. A parent must come before its children:
  *       name           unique name in this spec (required)
  *       parent         name of the parent object; empty means the root
- *       hidden         true saves the object inactive (hidden) in the prefab. Its
- *                      children are hidden with it. Default false (active). A code
- *                      view shows it later, for example WarningView shows its
- *                      dialogRoot. Links and text still work on a hidden object.
- *       sprite         a sprite key from "sprites"; adds a SpriteRenderer with it
- *       color          SpriteRenderer color (only when "sprite" is set)
- *       sortingOrder   SpriteRenderer sorting order (only when "sprite" is set);
- *                      also the sorting order of a text element and of a "Canvas"
- *       posX, posY, posZ     local position
- *       scaleX, scaleY, scaleZ   local scale; 0 or left out means 1
- *       components[]   extra components to attach, from this fixed list:
- *                        "ShipView"        the ship view (UX assembly)
- *                        "InventoryView"   the inventory panel with drag and drop
- *                        "WarningView"     the buy and release warning dialog
- *                        "CreditsView"     the credits counter
- *                        "DayView"         the day label ("Day N of 7")
- *                        "DaySummaryView"  the end-of-day summary panel
- *                        "TextKeyView"     a text element component (not needed
- *                                          when "textKey" is set)
- *                        "SpriteRenderer"  an empty SpriteRenderer (not needed
- *                                          when "sprite" is set)
- *                        "Canvas"          a world-space UI canvas (with a
- *                                          raycaster) at the object's sortingOrder.
- *                                          UI objects below it are placed in prefab
- *                                          units, like any other object.
- *                        "Image"           a see-through image that blocks clicks.
- *                                          Its size is 1 unit times the object's
- *                                          scale (use scaleX and scaleY). It must
- *                                          be under an object with "Canvas".
- *                        "Button"          a see-through UI button (it has an
- *                                          Image too). Same size rule as "Image".
- *                                          Under an object with "Canvas".
- *                      An unknown name stops the build. A new type needs one line
- *                      in the builder's code.
- *       textKey        key in ui_text.json. Makes the object a text element: the
- *                      builder adds a TextMesh with a built-in font and a
- *                      TextKeyView that fills it from the key at start and when
- *                      the numbers change. Leave it out for no text. Keep the
- *                      object's scale at 1 (use textSize to size the text).
- *                      The player's words never go in the spec, only the key.
- *       textSize       text height in prefab units, about; 0 or left out means 0.3
- *       textColor      color of the text (same color rules as "color"); empty
- *                      means white
- *       textAlign      "left", "center" or "right": which point of the text sits
- *                      at the object's position. Empty means "center".
- *       Example: { "name": "PaymentText", "textKey": "payment", "sortingOrder": 6,
- *                  "posX": 0, "posY": 1.8, "textSize": 0.3, "textAlign": "center" }
- *       Which keys exist and what {0}, {1} mean is in
- *       Assets/GameData/content/ui_text.json. A ShipView fills the numbers
- *       of its own text elements once they are linked (see TEXT ON A SHIP).
+ *       hidden         true saves the object inactive. Default false.
+ *       sprite         a sprite key from "sprites"; adds a SpriteRenderer
+ *       color          SpriteRenderer color (only with "sprite")
+ *       sortingOrder   SpriteRenderer sorting order, also for a text element and
+ *                      for a "Canvas"
+ *       posX, posY, posZ        local position
+ *       scaleX, scaleY, scaleZ  local scale; 0 or left out means 1
+ *       components[]   components to attach, by type name (see COMPONENT RULES)
+ *       textKey        key in ui_text.json. Makes the object a text element: a
+ *                      TextMesh with a built-in font and a TextKeyView that fills
+ *                      it from the key. Keep the scale at 1 (use textSize).
+ *       textSize       text height in prefab units; 0 or left out means 0.3
+ *       textColor      color of the text (same rules as "color")
+ *       textAlign      "left", "center" or "right". Empty means "center".
  *   links[]       sets a reference field on a component to another object:
  *       owner          name of the object that holds the component
- *       component      "ShipView", "InventoryView", "WarningView", "CreditsView",
- *                      "DayView", "DaySummaryView", "TextKeyView", "SpriteRenderer"
- *                      or "Transform"
- *       field          the serialized field name, for example "body" or "barFills"
- *       index          -1 for a single field (default is 0, so write -1); 0 or more
- *                      for an element of an array field (the array grows if needed)
- *       subField       optional. Only with index 0 or more, when the array holds
- *                      small records (InventoryView.slots): the name of the field
- *                      inside that record, for example "fill". Leave it out for
- *                      arrays of plain references (barFills, slotAreas, buyButtons).
+ *       component      type name of the component ("Transform" is the transform)
+ *       field          the serialized field name
+ *       index          -1 for a single field (default is 0, so write -1); 0 or
+ *                      more for an element of an array field (it grows if needed)
+ *       subField       optional, only with index 0 or more, for arrays of small
+ *                      records: the field inside the record
  *       target         name of the object to point at
- *       targetType     what to point at on the target: "GameObject",
- *                      "SpriteRenderer", "Transform", "TextKeyView" or "Button"
+ *       targetType     what to point at on the target: "GameObject", "Transform",
+ *                      "SpriteRenderer", "TextKeyView", "Button" or the type name
+ *                      of any other component
  *   scene         optional. Leave it out to only build the prefab.
- *       path           scene file, for example "Assets/Scenes/Main.unity". It must
- *                      exist (the builder never creates scenes).
- *       stationField   name of the StationView field that gets the instance's
- *                      component, for example "bay1View" (gets the ShipView),
- *                      "inventoryView" (gets the InventoryView), "warningView"
- *                      (gets the WarningView), "creditsView" (gets the CreditsView),
- *                      "dayView" (gets the DayView) or "summaryView" (gets the
- *                      DaySummaryView). A field of type
- *                      GameObject (for example "bay1Empty") gets the instance's
- *                      object. Empty means do not connect. Not used when "bays"
- *                      is given.
- *       Placement, option A: fit into a screen rectangle (ship prefabs)
+ *       path           scene file. It must exist.
+ *       station_component  type name of the station component: the component in
+ *                      the scene that has the fields named by "stationField".
+ *                      Needed with any stationField and with anchors. It is
+ *                      found in the scene by its type name (hidden objects too);
+ *                      the builder adds an object with it when the scene has none.
+ *       stationField   name of the field of the station component that gets this
+ *                      instance. The field decides what it gets: a field of type
+ *                      GameObject gets the instance's object; a field of any
+ *                      other component type gets the component of that type on
+ *                      the instance's root (it must exist). The field is set
+ *                      through SerializedObject, only when it differs. Empty
+ *                      means do not connect. A field that does not exist stops the
+ *                      build. The builder has no default field name. Not used
+ *                      when "bays" is given.
+ *       Placement, option A: fit into a screen rectangle
  *         refWidth, refHeight   reference screen size in pixels, for example 1280, 720.
- *                      Before placing, the builder sets the camera aspect to
- *                      refWidth / refHeight, so the position matches a game view of
- *                      that shape.
- *         rectX, rectY, rectW, rectH   the rectangle in reference pixels (top left
- *                      is 0,0). The instance is scaled so that "contentHeight"
- *                      prefab units fill the rectangle's height, then moved so the
- *                      center of its content bounds (the body and all five bar fills
- *                      at full length, ShipView.TryGetContentBounds) is at the
- *                      rectangle's center. StationView centers each bay's ship on
- *                      the same bounds, through the same ShipView code. For a
- *                      prefab without a ShipView, the prefab origin goes to the
- *                      rectangle's center.
+ *                      The camera aspect is set to refWidth / refHeight first.
+ *         rectX, rectY, rectW, rectH   the rectangle in reference pixels (top
+ *                      left is 0,0). The instance is scaled so that
+ *                      "contentHeight" prefab units fill the rectangle's height,
+ *                      then moved so its content is centered on the rectangle.
+ *                      Views on the root are asked to center through
+ *                      ISampleView.CenterOn; a prefab with none has its origin
+ *                      put at the rectangle's center.
  *         contentHeight   height of the prefab's content in prefab units
- *         offsetY         vertical shift in prefab units, applied after scaling and
- *                         centering (for example -0.65)
+ *         offsetY         vertical shift in prefab units, after scaling and centering
  *       Placement, option A for several bays: "bays" (see BAYS below).
  *       Placement, option B (used when rectW is 0 and there is no "bays"): worldX,
- *                      worldY, worldScale (worldScale 0 means 1). The prefab origin
- *                      is placed there. Use this for the inventory panel, the
- *                      warning dialog, the credits counter, the day label and the
- *                      day summary.
- *       screenshot     file name of the screenshot, for example "ship_in_bay.png".
- *                      Empty means no screenshot. It is saved in the system temp
- *                      folder under ger_shots, outside the project. It is taken
- *                      only for a changed spec, one with no earlier shot, or one
- *                      with newer game data or a newer builder (see ONE LINE PER
- *                      SPEC above). Before the shot
- *                      the builder shows a docked sample ship (day 1, seed 1) on the
- *                      instance, or, for an InventoryView, the sample ship's five
- *                      parts in inventory slots 1-5, or, for a WarningView, the
- *                      warning dialog open on the sample ship with its message
- *                      lines filled, or, for a CreditsView, the credits of a sample
- *                      run (the starting credits from balance.json), or, for a
- *                      DaySummaryView, the summary open after a sample day (see
- *                      SAMPLES FOR CREDITS AND DAY SUMMARY below). With "bays", the
- *                      first instance gets the seed 1
- *                      ship and every other instance its own sample ship (seed 2,
- *                      3). For the inventory, warning, credits and summary shots,
- *                      every ShipView in the scene gets its own sample ship too, so
- *                      no '{' text shows.
- *                      In every shot, a DayView and a CreditsView in the scene show
- *                      the sample run: "Day 1 of 7" and the starting credits.
- *                      Every shot except the warning shot is taken with the warning
- *                      dialog hidden.
- *                      All of this is done after the scene is saved, so the shown
- *                      bar sizes, colors and the open dialog do not end up in the
- *                      scene file. After the shot the scene is loaded again from
- *                      disk, which drops the shown state. With option A the shot has
- *                      the reference width and height. Text elements (textKey) are
- *                      in the screenshot.
- *                      A prefab with none of those views (for example the empty
- *                      bay box or the day label) cannot have a screenshot: leave
- *                      it out. The day label shows in the shots of the other
- *                      prefabs once placed in the scene.
- *       sampleDialog   only for a WarningView prefab: "release" (default) or "buy".
- *                      Which warning the screenshot shows.
- *       sampleConditions[]   optional. Sets the condition of sample ship parts
- *                      for the screenshot, so it can show red, green and blue bars.
- *                      Parts not listed keep the generated sample ship's condition.
- *                      Each entry:
- *           part           "Engine", "HullPlate", "ShieldGenerator", "Thruster" or
- *                          "PowerCore"
+ *                      worldY, worldScale (0 means 1). The prefab origin goes there.
+ *       screenshot     file name of the screenshot, for example "shot.png". Empty
+ *                      means no screenshot. Saved in the system temp folder under
+ *                      ger_shots. A prefab whose root has no ISampleView cannot
+ *                      have a screenshot: leave it out.
+ *       sampleDialog   "release" (default) or "buy". Passed as plain text to every
+ *                      view's ShowSample. It is the view's business what it means.
+ *       sampleConditions[]   optional. Sample conditions for the shot:
+ *           part           name of a PartType value (for example "Engine")
  *           condition      whole number from 0 to 100
  *                      A bad part name, a repeated part or a condition outside
- *                      0-100 stops the build. On a ship the bar color is judged
- *                      against the sample ship's own required level (fighter 70%,
- *                      freighter 60%; the type comes from the generated ship and
- *                      cannot be set). In the inventory panel the colors are:
- *                      below 60% red, 60-69% green, 70% and more blue.
- *                      Example: "sampleConditions": [
- *                        { "part": "Engine", "condition": 35 },
- *                        { "part": "HullPlate", "condition": 65 },
- *                        { "part": "ShieldGenerator", "condition": 95 } ]
+ *                      0-100 stops the build. The builder passes them as one int
+ *                      per part, in PartTypes.All order (-1 for "not listed").
  *
- * SAMPLES FOR CREDITS AND DAY SUMMARY
- *   Both samples use a real Run made by RunFactory (balance.json, content, seed 1).
- *   - CreditsView: the view is bound to the run and shows its credits, which are
- *     the starting credits from balance.json.
- *   - DaySummaryView: the view is bound to the run, then a sample day is played
- *     through the run's own StartDay on a copy of the balance with no ships on any
- *     day. The day starts, upkeep from balance.json is charged and the day ends
- *     at once, so the summary opens with the real rules: Earned 0, Spent 0, Upkeep
- *     from balance.json, Balance after upkeep. The panel is open with the title
- *     (naming day 1), all four number lines, the note and the Continue button
- *     filled from ui_text.json. The run-over state (Play again) has no sample.
- *     If the scene has a CreditsView (the credits counter behind the panel), it is
- *     bound to the same run before the day starts, so it reads the run's credits
- *     after the upkeep, the same number as the summary's balance line. A scene
- *     with no CreditsView is fine.
- *     If the scene has a DayView, it is bound to the same run too, so it reads
- *     "Day 1 of 7".
- *   The copy of the balance is only used for the sample. Nothing is saved.
+ * SAMPLES (ISampleView)
+ *   Before a shot, the builder loads the content files, refreshes every text
+ *   element (TextKeyView, hidden ones too) in the scene, then calls ShowSample on
+ *   every ISampleView in the scene, in name order, without knowing any view type.
+ *   Each call gets its own fresh Run (RunFactory, balance.json, content), the
+ *   balance, the dialog text, the conditions and whether the view is a subject.
+ *   - The subjects are the ISampleView components on the root of the prefab being
+ *     photographed. Their run has seed 1 and they are called last, so a subject can
+ *     rebind other views. Every other view gets seed 2, 3 and so on, in name order.
+ *   - ISampleView.ShowSample decides what a view shows. All of this is done after
+ *     the scene is saved, and the scene is loaded again from disk afterwards, so
+ *     the shown state is not saved.
+ *   The call order and the arguments are in PrefabSpecBuilder.ShowSamples.
  *
- * BAYS: ONE SHIP VIEW IN EACH OF THE THREE BAYS (scene.bays)
+ * BAYS: SEVERAL INSTANCES OF ONE PREFAB (scene.bays)
  *   "bays" is an array with one entry per bay the spec places. Each entry:
- *       bay            bay number, 1 to 3 (required, each number once)
- *       anchor         optional. Name of an anchor object (for example "Bay1")
- *                      inside the Station instance in the scene. See ANCHORS below.
- *       rectX, rectY, rectW, rectH   the bay's rectangle in reference pixels, top
- *                      left is 0,0 (rectW and rectH more than 0, needed when there
- *                      is no anchor). Same placement rule as option A: scaled to
- *                      contentHeight, content center on the rectangle's center.
- *                      A bay with rectangle bays needs refWidth, refHeight and
- *                      contentHeight (and may use offsetY) in the scene block.
- *       stationField   optional. StationView field to connect. For a rectangle
- *                      bay, empty means "bay1View", "bay2View" or "bay3View" from
- *                      the bay number. For an anchor bay, empty means not
- *                      connected; a name connects it (see ANCHORS below).
+ *       bay            bay number, 1 to the number of bays (required, each once)
+ *       anchor         optional. Name of an anchor object inside the Station
+ *                      instance in the scene (see ANCHORS).
+ *       rectX, rectY, rectW, rectH   the bay's rectangle in reference pixels
+ *                      (more than 0, needed when there is no anchor). Needs
+ *                      refWidth, refHeight and contentHeight in the scene block.
+ *       stationField   optional, as above. Empty means not connected.
+ *       station_component   optional. Overrides the scene's station component
+ *                      for this entry.
  *   Instance names in the scene: "<root name>_Bay1", "_Bay2", "_Bay3". Running the
- *   spec again updates them in place. A bay that is no longer listed has its
- *   instance removed. The measure tool reads the same entries and fails a
- *   bay that is not listed.
+ *   spec again updates them in place. A bay no longer listed has its instance removed.
  *   Example:
- *     "scene": { "path": "Assets/Scenes/Main.unity",
+ *     "scene": { "path": "Assets/Scenes/Main.unity", "station_component": "MyStation",
  *       "refWidth": 1280, "refHeight": 720, "contentHeight": 3.4, "offsetY": -0.65,
  *       "bays": [
- *         { "bay": 1, "rectX": 20,  "rectY": 20, "rectW": 260, "rectH": 150 },
- *         { "bay": 2, "rectX": 296, "rectY": 20, "rectW": 260, "rectH": 150 },
- *         { "bay": 3, "rectX": 572, "rectY": 20, "rectW": 260, "rectH": 150 } ] }
+ *         { "bay": 1, "stationField": "leftSlot", "rectX": 20, "rectY": 20, "rectW": 260, "rectH": 150 },
+ *         { "bay": 2, "stationField": "midSlot", "rectX": 296, "rectY": 20, "rectW": 260, "rectH": 150 } ] }
  *
- * ANCHORS: PLACE A SHIP AT A NAMED OBJECT (scene.bays[].anchor)
- *   { "bay": 1, "anchor": "Bay1" } places the ship at the object named Bay1
+ * ANCHORS: PLACE AN INSTANCE AT A NAMED OBJECT (scene.bays[].anchor)
+ *   { "bay": 1, "anchor": "Bay1" } places the instance at the object named Bay1
  *   inside the Station instance in the scene. The anchor marks the center of the
- *   ship. The instance gets the anchor's world scale, and is centered on the
- *   anchor's world position the way ShipView.CenterOn centers a ship (the center
- *   of the body and bars). An anchor wins over a rectangle. A prefab without a
- *   ShipView (the empty bay box) gets the anchor's position and scale directly.
+ *   content. The instance gets the anchor's world scale and is centered on the
+ *   anchor's world position (ISampleView.CenterOn). An anchor wins over a
+ *   rectangle. A prefab with no ISampleView gets the anchor's position and scale.
  *   - The Station instance is the instance of Assets/Prefabs/World/Station.prefab
  *     in the scene, found by its source prefab wherever it sits. If the scene has
- *     none, the builder adds one as a child of the StationView object, with the
- *     prefab's own values. With more than one, the first is used and a warning is
- *     logged. The builder never removes, moves or overrides a Station instance,
- *     and never builds, edits or saves Station.prefab. A second build finds the
- *     instance and adds no other.
- *   - The anchor is looked up before anything is changed (in the instance, or in
- *     the Station.prefab asset when no instance exists yet; read only). A missing
- *     anchor (or a scene with no StationView and no Station instance) stops the
- *     build with an error that names the spec, the bay and the anchor, and
- *     nothing is saved: not the prefab, not the scene.
- *   - An anchor bay is connected to the Station only when it names a
- *     "stationField". With none, someone else links it. Example, the empty bay
- *     box (a prefab with a root object and a text element with key bay_empty):
- *       { "bay": 1, "anchor": "Bay1", "stationField": "bay1Empty" }
- *     The field is of type GameObject and gets the instance's object. StationView
- *     shows the box while the bay is empty and puts the bay number in its text.
- *   - Moving an anchor and building again moves only that ship. A build with no
- *     change leaves the scene file as it is, so there is no Git diff.
- *
- * DRAG HANDLES ON A SHIP (ShipView)
- *   ShipView.slotAreas is an array of five SpriteRenderers, in part order (engine,
- *   hull plate, shield generator, thruster, power core). Each one is the drag
- *   handle of that part slot and also a drop target. Its sprite bounds are the hit
- *   area, and it is the sprite that moves with the pointer. Link them like the
- *   bar fills: { "owner": "ShipInBay", "component": "ShipView", "field": "slotAreas",
- *   "index": 0, "target": "SlotArea_Engine", "targetType": "SpriteRenderer" }.
- *   A ship view with no slotAreas still works, it just has no drag.
- *
- * BUY AND RELEASE BUTTONS ON A SHIP (ShipView)
- *   ShipView.buyButtons is an array of five SpriteRenderers in part order, one buy
- *   button next to each slot. The sprite bounds are the click area. The view tints
- *   the sprite with buyActiveColor when the slot is empty or weak (the buy preview
- *   says it can be bought) and with buyInactiveColor otherwise, and writes the price
- *   on it. ShipView.releaseButton is one SpriteRenderer, the release button.
- *   Link them like the bar fills:
- *   { "owner": "ShipInBay", "component": "ShipView", "field": "buyButtons",
- *     "index": 0, "target": "BuyButton_Engine", "targetType": "SpriteRenderer" }
- *   { "owner": "ShipInBay", "component": "ShipView", "field": "releaseButton",
- *     "index": -1, "target": "ReleaseButton", "targetType": "SpriteRenderer" }
- *   Without these links the ship view still works, it just has no buttons.
- *
- * TEXT ON A SHIP (ShipView)
- *   Add text elements (objects with "textKey") and link them with targetType
- *   "TextKeyView". Fields, all optional:
- *     buyTexts       array of five, part order, index 0 to 4: key "buy_button",
- *                    the view fills {0} with the price. Without one, the label is
- *                    drawn with OnGUI.
- *     releaseText    index -1: key "release_button". Without it, drawn with OnGUI.
- *     typeText       index -1: the view sets the key (type_fighter or type_freighter).
- *                    Give it any textKey, for example "type_fighter".
- *     paymentText    index -1: key "payment", the view fills {0}.
- *     requiredText   index -1: key "needs", the view fills {0}.
- *   Example link: { "owner": "ShipInBay", "component": "ShipView",
- *     "field": "paymentText", "index": -1, "target": "PaymentText",
- *     "targetType": "TextKeyView" }
- *
- * CREDITS COUNTER (CreditsView)
- *   Put "CreditsView" on the root of its own prefab. Link, with "index": -1:
- *     creditsText     TextKeyView: a text element with key "credits". The view
- *                     fills {0} with the run's credits.
- *   Connect it to the station with "stationField": "creditsView".
- *
- * DAY LABEL (DayView)
- *   Put "DayView" on the root of its own prefab. Link, with "index": -1:
- *     dayText         TextKeyView: a text element with key "day_label". The view
- *                     fills {0} with the run's current day and {1} with the
- *                     run's total days, and updates when a day starts.
- *   Connect it to the station with "stationField": "dayView". The prefab has no
- *   screenshot of its own (leave "screenshot" out).
- *
- * DAY SUMMARY (DaySummaryView)
- *   Put "DaySummaryView" on the root of its own prefab (not on the hidden panel
- *   object). Fields to link, all with "index": -1:
- *     panelRoot       GameObject: a child that holds all the panel objects. Give it
- *                     "hidden": true so the prefab is saved closed.
- *     clickBlocker    GameObject, optional: an "Image" object under a "Canvas",
- *                     shown and hidden with the panel.
- *     titleText       TextKeyView: the view sets its key (summary_day_title,
- *                     run_end_title_win or run_end_title_bankrupt) and fills
- *                     {0} with the day that ended.
- *     earnedText      TextKeyView, key summary_earned, the view fills {0}
- *     spentText       TextKeyView, key summary_spent, the view fills {0}
- *     upkeepText      TextKeyView, key summary_upkeep, the view fills {0}
- *     balanceText     TextKeyView, key summary_balance, the view fills {0}
- *     noteText        TextKeyView, key summary_note, hidden when the run is over
- *     continueButton  Button: shown while the run goes on. Its label is a text
- *                     element with key summary_continue.
- *     playAgainButton Button: shown when the run is over. Its label is a text
- *                     element with key run_end_play_again.
- *   Connect it to the station with "stationField": "summaryView". The builder also
- *   adds an EventSystem (Input System UI module) if the scene has none.
- *
- * WARNING DIALOG (WarningView)
- *   Put "WarningView" on the root of its own prefab. One dialog serves all bays.
- *   Fields to link, all with "index": -1:
- *     dialogRoot      GameObject: a child that holds all the dialog objects. It is
- *                     hidden when the game starts and shown while a warning is open.
- *                     The WarningView must not be on this object. Give it
- *                     "hidden": true so the prefab is saved closed.
- *     panel           SpriteRenderer: dialog background
- *     textArea        SpriteRenderer, optional
- *     confirmButton   SpriteRenderer: the Confirm button sprite (the look)
- *     cancelButton    SpriteRenderer: the Cancel button sprite (the look)
- *     confirmUiButton Button: a "Button" object over the Confirm sprite
- *     cancelUiButton  Button: a "Button" object over the Cancel sprite
- *     clickBlocker    GameObject: an "Image" object, big enough to cover the
- *                     screen, below the buttons in the same "Canvas". It is shown
- *                     and hidden with the dialog and blocks UI clicks behind it.
- *     titleText       TextKeyView, optional: the title. The view sets its key.
- *     confirmText     TextKeyView, optional: the Confirm label. The view sets its key.
- *     cancelText      TextKeyView, optional: the Cancel label. The view sets its key.
- *     Message lines, TextKeyView, each optional (a line with no link is not shown).
- *     The view shows only the lines that apply and fills their {0}, {1}:
- *     mechanicText        buy and release: the mechanic's line, taken from
- *                         mechanic_lines.json (buy_warning on buy, release_warning
- *                         on release). Give it any textKey: the view overwrites
- *                         the text.
- *     buyPriceText        buy: key buy_price
- *     buyBinnedText       buy, when the old part is binned: key buy_binned
- *     releasePaymentText  release: key release_payment
- *     releasePenaltyText  release, when parts are fitted: key release_penalty
- *     releaseNetText      release: key release_net
- *   Example link: { "owner": "WarningDialog", "component": "WarningView",
- *     "field": "dialogRoot", "index": -1, "target": "DialogRoot",
- *     "targetType": "GameObject" }
- *   Connect it to the station with "stationField": "warningView". When a scene
- *   gets a WarningView, the builder also adds an EventSystem (Input System UI
- *   module) if the scene has none, so the UI buttons work.
- *   Give the sprites and the "Canvas" a high sortingOrder so the dialog is above
- *   the ships.
- *
- * INVENTORY PANEL (InventoryView)
- *   Put "InventoryView" on the root. Its labels (keys "inventory_title",
- *   "bin_label", "bin_hint") are plain text elements with "textKey" and need no
- *   link. Fields to link:
- *     slots   array of 10 records, slot 1 is index 0. Link each field with
- *             "field": "slots", "index": <slot>, "subField": <name below>:
- *               area          SpriteRenderer: drag handle and drop target of the slot
- *               dragRoot      Transform, optional: what moves when the part is
- *                             dragged (for example the slot group with its bar).
- *                             Empty means the area sprite.
- *               fill          SpriteRenderer: condition bar fill. Sprite pivot on the
- *                             left edge, 1 world unit wide at scale 1. Its start
- *                             X scale is the full bar (100%).
- *               freighterMark Transform, optional: mark at the freighter level (60%)
- *               fighterMark   Transform, optional: mark at the fighter level (70%)
- *                             Marks are put in the same parent as the fill, at the
- *                             right X. Their Y and Z stay as placed. The levels come
- *                             from balance.json.
- *     binArea    SpriteRenderer, "index": -1: dropping a part here bins it at once
- *     panelArea  SpriteRenderer, "index": -1, optional: dropping a part on it (not on
- *                a slot) puts the part in the first free slot
- *   Example link: { "owner": "InventoryPanel", "component": "InventoryView",
- *     "field": "slots", "index": 0, "subField": "fill",
- *     "target": "Slot1_Fill", "targetType": "SpriteRenderer" }
- *   A refused drop (wrong part type, full inventory, same slot) puts the part back.
- *
- * FULL EXAMPLE (the ship in a bay: body, five condition bars, ShipView, bay 1)
- *
- * {
- *   "prefabPath": "Assets/Prefabs/UX/ShipInBay.prefab",
- *   "sprites": [
- *     { "key": "box", "path": "Assets/Prefabs/UX/ShipInBayArt/PlaceholderBox.png",
- *       "pivotX": 0.5, "pivotY": 0.5, "pixelsPerUnit": 4 },
- *     { "key": "barLeft", "path": "Assets/Prefabs/UX/ShipInBayArt/PlaceholderBarLeft.png",
- *       "pivotX": 0, "pivotY": 0.5, "pixelsPerUnit": 4 }
- *   ],
- *   "root": { "name": "ShipInBay", "components": [ "ShipView" ] },
- *   "objects": [
- *     { "name": "Body", "sprite": "box", "color": "#73849A", "sortingOrder": 0,
- *       "posY": 0.9, "scaleX": 3, "scaleY": 1.4 },
- *     { "name": "BarTrack_Engine", "sprite": "barLeft", "color": "track", "sortingOrder": 1,
- *       "posX": -1.2, "posY": -0.1, "scaleX": 2.4, "scaleY": 0.2 },
- *     { "name": "BarFill_Engine", "sprite": "barLeft", "color": "passes", "sortingOrder": 2,
- *       "posX": -1.2, "posY": -0.1, "scaleX": 2.4, "scaleY": 0.12 }
- *   ],
- *   "links": [
- *     { "owner": "ShipInBay", "component": "ShipView", "field": "body", "index": -1,
- *       "target": "Body", "targetType": "SpriteRenderer" },
- *     { "owner": "ShipInBay", "component": "ShipView", "field": "barFills", "index": 0,
- *       "target": "BarFill_Engine", "targetType": "SpriteRenderer" }
- *   ],
- *   "scene": {
- *     "path": "Assets/Scenes/Main.unity",
- *     "stationField": "bay1View",
- *     "refWidth": 1280, "refHeight": 720,
- *     "rectX": 20, "rectY": 20, "rectW": 260, "rectH": 150,
- *     "contentHeight": 3.4, "offsetY": -0.65,
- *     "screenshot": "ship_in_bay.png"
- *   }
- * }
- * (shortened here: a real ship has all five bars and five barFills links)
- *
- * The bar fill order in barFills is the game's part order: engine, hull plate,
- * shield generator, thruster, power core.
+ *     none, the builder adds one as a child of the station component's object.
+ *     With more than one, the first is used and a warning is logged. The builder
+ *     never removes, moves or overrides a Station instance, and never edits
+ *     Station.prefab.
+ *   - Anchors are looked up before anything is changed (read only). A missing
+ *     anchor, or a scene with no station component and no Station instance, stops
+ *     the build with an error that names the spec, the bay and the anchor, and
+ *     nothing is saved.
+ *   - Moving an anchor and building again moves only that instance. A build with
+ *     no change leaves the scene file as it is.
  */
 
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -598,6 +294,7 @@ namespace GoodEnoughRepairs.EditorTools
     {
         public int bay;
         public string stationField;
+        public string station_component;
         public string anchor;
         public float rectX;
         public float rectY;
@@ -609,6 +306,7 @@ namespace GoodEnoughRepairs.EditorTools
     public class SpecScene
     {
         public string path;
+        public string station_component;
         public string stationField;
         public float refWidth;
         public float refHeight;
@@ -645,8 +343,7 @@ namespace GoodEnoughRepairs.EditorTools
     public static class ScreenshotDecision
     {
         /// <summary>
-        /// True when the spec asks for a screenshot and it is changed (anything: a
-        /// new or changed prefab, a made or fixed sprite, a changed scene) or has no
+        /// True when the spec asks for a screenshot and it is changed or has no
         /// earlier shot to look at.
         /// </summary>
         public static bool ShouldPhotograph(bool screenshotRequested, bool changed, bool earlierShotExists)
@@ -665,18 +362,17 @@ namespace GoodEnoughRepairs.EditorTools
     }
 
     /// <summary>
-    /// Builds prefabs from JSON specs. The format is documented in the comment at
-    /// the top of this file. No reflection and no type names as text: components
-    /// are attached through direct references in the switches below.
-    /// An existing prefab or scene instance is updated in place, never rebuilt.
-    /// A build that changes nothing writes no prefab and no scene, and takes no
-    /// screenshot of a spec that already has a current one.
+    /// Builds prefabs from JSON specs. The format and the generic rules are in the
+    /// comment at the top of this file. The builder knows no game view: components
+    /// are found by type name, and samples come from ISampleView.
     /// </summary>
     public static class PrefabSpecBuilder
     {
         private const string SpecSuffix = ".spec.json";
         private const string BaySuffix = "_Bay";
         private const string ShotFolder = "ger_shots";
+        private const string ProjectNamespace = "GoodEnoughRepairs";
+        private const string DefaultDialog = "release";
         private const float DefaultTextSize = 0.3f;
         private const float NearLimit = 0.0001f;
 
@@ -686,6 +382,8 @@ namespace GoodEnoughRepairs.EditorTools
         // TextMesh: line height in world units is about fontSize * characterSize * 0.1.
         private const int TextFontSize = 64;
         private const float TextSizeDivisor = 6.4f;
+
+        private static readonly Dictionary<string, Type> typeCache = new Dictionary<string, Type>();
 
         /// <summary>Name of the scene instance for a bay entry of a spec.</summary>
         public static string InstanceName(string rootName, int bay)
@@ -835,6 +533,89 @@ namespace GoodEnoughRepairs.EditorTools
             return new InvalidOperationException("Spec error in " + specPath + ": " + message);
         }
 
+        // ---- types by name
+
+        /// <summary>True when the type is in the project's namespace (or below it).</summary>
+        public static bool IsProjectType(Type type)
+        {
+            if (type == null || type.Namespace == null) return false;
+            return type.Namespace == ProjectNamespace ||
+                type.Namespace.StartsWith(ProjectNamespace + ".", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Finds a component type by its type name in the loaded assemblies. A type
+        /// in the project's namespace wins over any other type with that name.
+        /// Returns null when there is none.
+        /// </summary>
+        public static Type FindComponentType(string typeName)
+        {
+            if (string.IsNullOrEmpty(typeName)) return null;
+            Type cached;
+            if (typeCache.TryGetValue(typeName, out cached)) return cached;
+
+            Type other = null;
+            Type project = null;
+            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
+            for (int a = 0; a < assemblies.Length && project == null; a++)
+            {
+                Type[] types;
+                try
+                {
+                    types = assemblies[a].GetTypes();
+                }
+                catch (ReflectionTypeLoadException e)
+                {
+                    types = e.Types;
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+                for (int i = 0; i < types.Length; i++)
+                {
+                    Type t = types[i];
+                    if (t == null || t.Name != typeName || !typeof(Component).IsAssignableFrom(t)) continue;
+                    if (IsProjectType(t))
+                    {
+                        project = t;
+                        break;
+                    }
+                    if (other == null) other = t;
+                }
+            }
+            Type result = project ?? other;
+            if (result != null) typeCache[typeName] = result;
+            return result;
+        }
+
+        private static string StationTypeName(SpecScene sc)
+        {
+            if (!string.IsNullOrEmpty(sc.station_component)) return sc.station_component;
+            if (sc.bays != null)
+            {
+                for (int i = 0; i < sc.bays.Length; i++)
+                {
+                    SpecBay b = sc.bays[i];
+                    if (b != null && !string.IsNullOrEmpty(b.station_component)) return b.station_component;
+                }
+            }
+            return "";
+        }
+
+        private static string StationTypeFor(SpecScene sc, SpecBay b)
+        {
+            if (b != null && !string.IsNullOrEmpty(b.station_component)) return b.station_component;
+            return sc.station_component ?? "";
+        }
+
+        // Finds the station component in the open scene (hidden objects too).
+        private static Component FindStation(Type stationType)
+        {
+            if (stationType == null) return null;
+            return UnityEngine.Object.FindFirstObjectByType(stationType, FindObjectsInactive.Include) as Component;
+        }
+
         // ---- anchors
 
         /// <summary>
@@ -920,8 +701,8 @@ namespace GoodEnoughRepairs.EditorTools
         /// <summary>
         /// Gives the Station.prefab instance of the open scene. An existing one is
         /// returned untouched (added is false). When there is none, one is added as
-        /// a child of the given parent (the StationView object) with the prefab's
-        /// own values (added is true). Never touches the prefab asset.
+        /// a child of the given parent (the station component's object) with the
+        /// prefab's own values (added is true). Never touches the prefab asset.
         /// </summary>
         public static GameObject EnsureStationInstance(Transform parent, out bool added)
         {
@@ -937,7 +718,7 @@ namespace GoodEnoughRepairs.EditorTools
                 }
                 return existing;
             }
-            if (parent == null) throw Fail(StationPrefabPath, "there is no StationView object to add the Station under");
+            if (parent == null) throw Fail(StationPrefabPath, "there is no station object to add the Station under");
 
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(StationPrefabPath);
             if (prefab == null) throw Fail(StationPrefabPath, "the Station prefab could not be loaded");
@@ -947,7 +728,7 @@ namespace GoodEnoughRepairs.EditorTools
         }
 
         // Looks up the anchors in the open scene. Adds the Station instance under
-        // StationView when the scene has none (added tells it).
+        // the station component's object when the scene has none (added tells it).
         private static Dictionary<int, Transform> LoadAnchors(SpecScene sc, string specPath, out bool added)
         {
             added = false;
@@ -957,11 +738,11 @@ namespace GoodEnoughRepairs.EditorTools
             GameObject instance = FindPrefabInstance(StationPrefabPath, out count);
             if (instance == null)
             {
-                StationView station = UnityEngine.Object.FindFirstObjectByType<StationView>(FindObjectsInactive.Include);
+                Component station = FindStation(FindComponentType(StationTypeName(sc)));
                 if (station == null)
                 {
-                    throw Fail(specPath, "the scene " + sc.path + " has no StationView object to add the Station " +
-                        "instance under. Nothing was changed.");
+                    throw Fail(specPath, "the scene " + sc.path + " has no " + StationTypeName(sc) +
+                        " object to add the Station instance under. Nothing was changed.");
                 }
                 instance = EnsureStationInstance(station.transform, out added);
             }
@@ -991,11 +772,11 @@ namespace GoodEnoughRepairs.EditorTools
                 return;
             }
 
-            StationView station = UnityEngine.Object.FindFirstObjectByType<StationView>(FindObjectsInactive.Include);
+            Component station = FindStation(FindComponentType(StationTypeName(sc)));
             if (station == null)
             {
-                throw Fail(specPath, "the scene " + sc.path + " has no StationView object to add the Station " +
-                    "instance under. Nothing was changed.");
+                throw Fail(specPath, "the scene " + sc.path + " has no " + StationTypeName(sc) +
+                    " object to add the Station instance under. Nothing was changed.");
             }
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(StationPrefabPath);
             if (prefab == null) throw Fail(specPath, "the Station prefab could not be loaded: " + StationPrefabPath);
@@ -1010,11 +791,10 @@ namespace GoodEnoughRepairs.EditorTools
 
         /// <summary>
         /// Puts an instance at an anchor: the anchor's world scale, and the content
-        /// centered on the anchor's world position (ShipView.CenterOn, as StationView
-        /// does). Without a ShipView (the empty bay box) the instance origin goes to
-        /// the anchor. Returns false and leaves the instance exactly as it was when
-        /// the result is the same (within a tiny tolerance), so a build with no
-        /// change writes nothing.
+        /// centered on the anchor's world position (ISampleView.CenterOn). A prefab
+        /// with no ISampleView gets the anchor's position. Returns false and leaves
+        /// the instance exactly as it was when the result is the same (within a tiny
+        /// tolerance), so a build with no change writes nothing.
         /// </summary>
         public static bool PlaceAtAnchor(GameObject instance, Transform anchor)
         {
@@ -1024,8 +804,7 @@ namespace GoodEnoughRepairs.EditorTools
 
             t.localScale = anchor.lossyScale;
             t.position = anchor.position;
-            ShipView view = instance.GetComponent<ShipView>();
-            if (view != null) view.CenterOn(anchor.position);
+            CenterViews(instance, anchor.position);
 
             if (Near(t.position, oldPos) && Near(t.localScale, oldScale))
             {
@@ -1034,6 +813,12 @@ namespace GoodEnoughRepairs.EditorTools
                 return false;
             }
             return true;
+        }
+
+        private static void CenterViews(GameObject instance, Vector3 point)
+        {
+            ISampleView[] views = instance.GetComponents<ISampleView>();
+            for (int i = 0; i < views.Length; i++) views[i].CenterOn(point);
         }
 
         private static void Validate(PrefabSpec spec, string specPath)
@@ -1068,6 +853,40 @@ namespace GoodEnoughRepairs.EditorTools
                     throw Fail(specPath, "scene.sampleDialog must be \"buy\" or \"release\"");
                 }
                 ValidateBays(spec.scene, specPath);
+                ValidateStation(spec.scene, specPath);
+            }
+        }
+
+        // Every station field needs a station component name that exists. Anchors
+        // need one too.
+        private static void ValidateStation(SpecScene sc, string specPath)
+        {
+            bool hasBays = sc.bays != null && sc.bays.Length > 0;
+            if (hasBays)
+            {
+                for (int i = 0; i < sc.bays.Length; i++)
+                {
+                    SpecBay b = sc.bays[i];
+                    if (b == null || string.IsNullOrEmpty(b.stationField)) continue;
+                    RequireStationType(StationTypeFor(sc, b), "scene.bays[" + i + "].stationField", specPath);
+                }
+                if (AnyAnchor(sc)) RequireStationType(StationTypeName(sc), "scene.bays anchors", specPath);
+            }
+            else if (!string.IsNullOrEmpty(sc.stationField))
+            {
+                RequireStationType(sc.station_component, "scene.stationField", specPath);
+            }
+        }
+
+        private static void RequireStationType(string typeName, string where, string specPath)
+        {
+            if (string.IsNullOrEmpty(typeName))
+            {
+                throw Fail(specPath, where + " needs \"station_component\" (the type name of the station component)");
+            }
+            if (FindComponentType(typeName) == null)
+            {
+                throw Fail(specPath, where + ": no component type named " + typeName);
             }
         }
 
@@ -1126,23 +945,17 @@ namespace GoodEnoughRepairs.EditorTools
             }
         }
 
-        // Index of a part name in the game's part order (PartTypes.All), or -1.
-        private static int PartIndex(string name)
+        /// <summary>
+        /// Index of a part name in the game's part order (PartTypes.All), read from
+        /// the PartType enum by name. -1 when the name is not a PartType value.
+        /// </summary>
+        public static int PartIndex(string name)
         {
-            PartType type;
-            switch (name)
-            {
-                case "Engine": type = PartType.Engine; break;
-                case "HullPlate": type = PartType.HullPlate; break;
-                case "ShieldGenerator": type = PartType.ShieldGenerator; break;
-                case "Thruster": type = PartType.Thruster; break;
-                case "PowerCore": type = PartType.PowerCore; break;
-                default: return -1;
-            }
+            if (string.IsNullOrEmpty(name)) return -1;
             PartType[] all = PartTypes.All;
             for (int i = 0; i < all.Length; i++)
             {
-                if (all[i] == type) return i;
+                if (all[i].ToString() == name) return i;
             }
             return -1;
         }
@@ -1264,22 +1077,30 @@ namespace GoodEnoughRepairs.EditorTools
             return loaded;
         }
 
-        private static Color ParseColor(string text, string specPath, string where)
+        /// <summary>
+        /// Reads a color: "#RRGGBB", "#RRGGBBAA", or the name of a Color field of
+        /// BarColors (any letter case). Empty means white. A bad color stops the
+        /// build (InvalidOperationException).
+        /// </summary>
+        public static Color ParseColor(string text, string specPath, string where)
         {
             if (string.IsNullOrEmpty(text)) return Color.white;
-            switch (text)
+            if (text.StartsWith("#", StringComparison.Ordinal))
             {
-                case "below": return BarColors.Below;
-                case "passes": return BarColors.Passes;
-                case "surplus": return BarColors.Surplus;
-                case "track": return BarColors.Track;
-                case "marker": return BarColors.Marker;
-                case "panel": return BarColors.Panel;
+                Color color;
+                if (ColorUtility.TryParseHtmlString(text, out color)) return color;
             }
-            Color color;
-            if (text.StartsWith("#", StringComparison.Ordinal) && ColorUtility.TryParseHtmlString(text, out color))
+            else
             {
-                return color;
+                FieldInfo[] fields = typeof(BarColors).GetFields(BindingFlags.Public | BindingFlags.Static);
+                for (int i = 0; i < fields.Length; i++)
+                {
+                    if (fields[i].FieldType == typeof(Color) &&
+                        string.Equals(fields[i].Name, text, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return (Color)fields[i].GetValue(null);
+                    }
+                }
             }
             throw Fail(specPath, where + ": bad color " + text);
         }
@@ -1289,14 +1110,19 @@ namespace GoodEnoughRepairs.EditorTools
             return v == 0f ? 1f : v;
         }
 
-        private static bool Listed(SpecObject o, string name)
+        private static bool Listed(string[] names, string name)
         {
-            if (o.components == null) return false;
-            for (int i = 0; i < o.components.Length; i++)
+            if (names == null) return false;
+            for (int i = 0; i < names.Length; i++)
             {
-                if (o.components[i] == name) return true;
+                if (names[i] == name) return true;
             }
             return false;
+        }
+
+        private static bool Listed(SpecObject o, string name)
+        {
+            return Listed(o.components, name);
         }
 
         private static void DestroyIfPresent<T>(GameObject go) where T : Component
@@ -1333,27 +1159,48 @@ namespace GoodEnoughRepairs.EditorTools
         {
             ApplySprite(go, o, sprites, specPath);
             ApplyText(go, o, specPath);
+            ApplyComponentList(go, o, specPath);
 
-            if (o.components != null)
-            {
-                for (int i = 0; i < o.components.Length; i++)
-                {
-                    AddComponentByName(go, o.components[i], o, specPath);
-                }
-            }
-
-            // Components the spec no longer asks for.
-            if (!Listed(o, "ShipView")) DestroyIfPresent<ShipView>(go);
-            if (!Listed(o, "InventoryView")) DestroyIfPresent<InventoryView>(go);
-            if (!Listed(o, "WarningView")) DestroyIfPresent<WarningView>(go);
-            if (!Listed(o, "CreditsView")) DestroyIfPresent<CreditsView>(go);
-            if (!Listed(o, "DayView")) DestroyIfPresent<DayView>(go);
-            if (!Listed(o, "DaySummaryView")) DestroyIfPresent<DaySummaryView>(go);
             if (string.IsNullOrEmpty(o.sprite) && !Listed(o, "SpriteRenderer")) DestroyIfPresent<SpriteRenderer>(go);
 
             // Hidden flag: an object with "hidden": true is saved inactive.
             bool wantActive = !o.hidden;
             if (go.activeSelf != wantActive) go.SetActive(wantActive);
+        }
+
+        /// <summary>
+        /// Adds the components the spec lists (by type name) and removes the
+        /// project's own components the spec does not list.
+        /// </summary>
+        public static void ApplyComponentList(GameObject go, SpecObject o, string specPath)
+        {
+            if (o.components != null)
+            {
+                for (int i = 0; i < o.components.Length; i++)
+                {
+                    AddComponentByName(go, o.components[i], o.sortingOrder, specPath);
+                }
+            }
+            RemoveUnlistedProjectComponents(go, o.components);
+        }
+
+        /// <summary>
+        /// Removes every component of the project's own types (see IsProjectType)
+        /// that is not in the list of type names. A TextKeyView is left to the text
+        /// rules. Components of other types are not touched.
+        /// </summary>
+        public static void RemoveUnlistedProjectComponents(GameObject go, string[] listed)
+        {
+            MonoBehaviour[] comps = go.GetComponents<MonoBehaviour>();
+            for (int i = 0; i < comps.Length; i++)
+            {
+                MonoBehaviour c = comps[i];
+                if (c == null) continue;
+                Type t = c.GetType();
+                if (!IsProjectType(t) || t == typeof(TextKeyView)) continue;
+                if (Listed(listed, t.Name)) continue;
+                UnityEngine.Object.DestroyImmediate(c);
+            }
         }
 
         private static void ApplySprite(GameObject go, SpecObject o, Dictionary<string, Sprite> sprites,
@@ -1453,88 +1300,51 @@ namespace GoodEnoughRepairs.EditorTools
             if (refresh) view.Refresh();
         }
 
-        // The fixed list of components a spec may attach. Each name is one direct,
-        // compile-time reference. To allow a new type, add one case here. Every case
-        // does nothing when the component is already there.
-        private static void AddComponentByName(GameObject go, string name, SpecObject o, string specPath)
+        /// <summary>
+        /// Attaches a component by type name (see the COMPONENT RULES in the header
+        /// comment). Does nothing when the component is already there. An unknown
+        /// name stops the build.
+        /// </summary>
+        public static void AddComponentByName(GameObject go, string name, int sortingOrder, string specPath)
         {
             switch (name)
             {
-                case "ShipView":
-                    if (go.GetComponent<ShipView>() == null) go.AddComponent<ShipView>();
-                    return;
-                case "InventoryView":
-                    if (go.GetComponent<InventoryView>() == null) go.AddComponent<InventoryView>();
-                    return;
-                case "WarningView":
-                    if (go.GetComponent<WarningView>() == null) go.AddComponent<WarningView>();
-                    return;
-                case "CreditsView":
-                    if (go.GetComponent<CreditsView>() == null) go.AddComponent<CreditsView>();
-                    return;
-                case "DayView":
-                    if (go.GetComponent<DayView>() == null) go.AddComponent<DayView>();
-                    return;
-                case "DaySummaryView":
-                    if (go.GetComponent<DaySummaryView>() == null) go.AddComponent<DaySummaryView>();
+                case "SpriteRenderer":
+                    if (go.GetComponent<SpriteRenderer>() == null) go.AddComponent<SpriteRenderer>();
                     return;
                 case "TextKeyView":
                     if (go.GetComponent<TextKeyView>() == null) go.AddComponent<TextKeyView>();
                     return;
-                case "SpriteRenderer":
-                    if (go.GetComponent<SpriteRenderer>() == null) go.AddComponent<SpriteRenderer>();
-                    return;
                 case "Canvas":
                     Canvas canvas = go.GetComponent<Canvas>();
-                    if (canvas == null) UiParts.MakeCanvas(go, o.sortingOrder);
-                    else if (canvas.sortingOrder != o.sortingOrder) canvas.sortingOrder = o.sortingOrder;
+                    if (canvas == null) UiParts.MakeCanvas(go, sortingOrder);
+                    else if (canvas.sortingOrder != sortingOrder) canvas.sortingOrder = sortingOrder;
                     return;
                 case "Image":
                     if (go.GetComponent<CanvasRenderer>() == null) UiParts.MakeImage(go);
                     return;
                 case "Button":
-                    Component existingButton = UiParts.GetButton(go);
-                    if (existingButton == null) UiParts.MakeButton(go);
+                    if (UiParts.GetButton(go) == null) UiParts.MakeButton(go);
                     return;
-                default:
-                    throw Fail(specPath, go.name + ": unknown component " + name);
             }
+
+            Type type = FindComponentType(name);
+            if (type == null || type.IsAbstract) throw Fail(specPath, go.name + ": unknown component " + name);
+            if (go.GetComponent(type) == null) go.AddComponent(type);
         }
 
         private static Component GetComponentByName(GameObject go, string name, string specPath)
         {
             Component c;
-            switch (name)
+            if (name == "Transform")
             {
-                case "ShipView":
-                    c = go.GetComponent<ShipView>();
-                    break;
-                case "InventoryView":
-                    c = go.GetComponent<InventoryView>();
-                    break;
-                case "WarningView":
-                    c = go.GetComponent<WarningView>();
-                    break;
-                case "CreditsView":
-                    c = go.GetComponent<CreditsView>();
-                    break;
-                case "DayView":
-                    c = go.GetComponent<DayView>();
-                    break;
-                case "DaySummaryView":
-                    c = go.GetComponent<DaySummaryView>();
-                    break;
-                case "TextKeyView":
-                    c = go.GetComponent<TextKeyView>();
-                    break;
-                case "SpriteRenderer":
-                    c = go.GetComponent<SpriteRenderer>();
-                    break;
-                case "Transform":
-                    c = go.transform;
-                    break;
-                default:
-                    throw Fail(specPath, "unknown component " + name);
+                c = go.transform;
+            }
+            else
+            {
+                Type type = FindComponentType(name);
+                if (type == null) throw Fail(specPath, "unknown component " + name);
+                c = go.GetComponent(type);
             }
             if (c == null) throw Fail(specPath, go.name + " has no " + name);
             return c;
@@ -1560,9 +1370,12 @@ namespace GoodEnoughRepairs.EditorTools
                     Component button = UiParts.GetButton(go);
                     if (button == null) throw Fail(specPath, go.name + " has no Button (add the \"Button\" component)");
                     return button;
-                default:
-                    throw Fail(specPath, "unknown targetType " + type);
             }
+            Type found = FindComponentType(type);
+            if (found == null) throw Fail(specPath, "unknown targetType " + type);
+            Component c = go.GetComponent(found);
+            if (c == null) throw Fail(specPath, go.name + " has no " + type);
+            return c;
         }
 
         // Builds a whole prefab content from scratch (the prefab does not exist yet).
@@ -1885,10 +1698,9 @@ namespace GoodEnoughRepairs.EditorTools
 
         // Puts one instance of the prefab in the open scene, or updates the existing
         // one. With an anchor, the anchor decides position and scale. With screen set,
-        // the rectangle (reference pixels) decides the position
-        // and scale, and the ship's content is centered with the same ShipView code
-        // StationView uses. An existing instance is kept: only position and scale
-        // are set, and only when they differ. changed tells if the scene was changed.
+        // the rectangle (reference pixels) decides the position and scale, and the
+        // content is centered through ISampleView.CenterOn. An existing instance is
+        // kept: only position and scale are set, and only when they differ.
         private static GameObject PlaceOne(GameObject prefab, GameObject existing, string name, Camera cam,
             SpecScene sc, float rx, float ry, float rw, float rh, bool screen, Transform anchor, out bool changed)
         {
@@ -1905,8 +1717,6 @@ namespace GoodEnoughRepairs.EditorTools
                 changed = existing == null || moved;
                 return instance;
             }
-
-            ShipView view = instance.GetComponent<ShipView>();
 
             Vector3 pos;
             float scale;
@@ -1936,8 +1746,8 @@ namespace GoodEnoughRepairs.EditorTools
             }
             instance.transform.position = pos;
 
-            // Same centering rule as StationView: the center of the body and bars.
-            if (screen && view != null) view.CenterOn(pos);
+            // The views center their own content.
+            if (screen) CenterViews(instance, pos);
 
             // Keep the exact old position when nothing really changed.
             if (existing != null && instance.transform.position == oldPos)
@@ -1988,72 +1798,65 @@ namespace GoodEnoughRepairs.EditorTools
             return kept;
         }
 
-        private static StationView GetStation(out bool created)
+        // The station component of the scene, or a new object with it when there is none.
+        private static Component GetStation(Type stationType, out bool created)
         {
             created = false;
-            StationView station = UnityEngine.Object.FindFirstObjectByType<StationView>();
+            Component station = FindStation(stationType);
             if (station == null)
             {
-                GameObject st = new GameObject("Station");
-                station = st.AddComponent<StationView>();
+                GameObject st = new GameObject(stationType.Name);
+                station = st.AddComponent(stationType);
                 created = true;
             }
             return station;
         }
 
-        // Returns true when the StationView field was changed.
-        private static bool ConnectStation(StationView station, string field, GameObject instance, string specPath)
+        private static string ReferencedTypeName(SerializedProperty prop)
+        {
+            string t = prop.type ?? "";
+            int a = t.IndexOf('<');
+            int b = t.LastIndexOf('>');
+            if (a < 0 || b <= a) return "";
+            return t.Substring(a + 1, b - a - 1).TrimStart('$');
+        }
+
+        /// <summary>
+        /// Sets a field of the station component, by field name, through
+        /// SerializedObject. A field of type GameObject gets the instance's object;
+        /// a field of a component type gets the component of that type on the
+        /// instance. Returns true when the field was changed. A missing field, a
+        /// field that is not a reference, or a missing component stops the build.
+        /// </summary>
+        public static bool ConnectStationField(Component station, string field, GameObject instance, string specPath)
         {
             SerializedObject so = new SerializedObject(station);
             SerializedProperty prop = so.FindProperty(field);
-            if (prop == null) throw Fail(specPath, "StationView has no field " + field);
+            if (prop == null) throw Fail(specPath, station.GetType().Name + " has no field " + field);
+            if (prop.propertyType != SerializedPropertyType.ObjectReference)
+            {
+                throw Fail(specPath, station.GetType().Name + "." + field + " is not an object reference");
+            }
 
-            string propType = prop.type ?? "";
-            UnityEngine.Object component;
-            string needed;
-            if (propType.Contains("GameObject"))
+            string typeName = ReferencedTypeName(prop);
+            UnityEngine.Object value;
+            if (typeName == "GameObject")
             {
-                // A plain object field (for example the empty bay box).
-                component = instance;
-                needed = "GameObject";
-            }
-            else if (propType.Contains("WarningView"))
-            {
-                component = instance.GetComponent<WarningView>();
-                needed = "WarningView";
-            }
-            else if (propType.Contains("InventoryView"))
-            {
-                component = instance.GetComponent<InventoryView>();
-                needed = "InventoryView";
-            }
-            else if (propType.Contains("CreditsView"))
-            {
-                component = instance.GetComponent<CreditsView>();
-                needed = "CreditsView";
-            }
-            else if (propType.Contains("DayView"))
-            {
-                component = instance.GetComponent<DayView>();
-                needed = "DayView";
-            }
-            else if (propType.Contains("DaySummaryView"))
-            {
-                component = instance.GetComponent<DaySummaryView>();
-                needed = "DaySummaryView";
+                value = instance;
             }
             else
             {
-                component = instance.GetComponent<ShipView>();
-                needed = "ShipView";
+                Type type = FindComponentType(typeName);
+                if (type == null) throw Fail(specPath, station.GetType().Name + "." + field + ": unknown field type " + typeName);
+                value = instance.GetComponent(type);
+                if (value == null)
+                {
+                    throw Fail(specPath, "the prefab root has no " + typeName + " to connect to " + field);
+                }
             }
-            if (component == null)
+            if (prop.objectReferenceValue != value)
             {
-                throw Fail(specPath, "the prefab root has no " + needed + " to connect to " + field);
-            }
-            if (prop.objectReferenceValue != component)
-            {
-                prop.objectReferenceValue = component;
+                prop.objectReferenceValue = value;
                 so.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(station);
                 return true;
@@ -2139,77 +1942,6 @@ namespace GoodEnoughRepairs.EditorTools
         }
 
         /// <summary>
-        /// Binds the day label and the credits counter of the open scene (hidden
-        /// ones too) to a sample run: day 1 of 7 and the starting credits. A scene
-        /// with no DayView or no CreditsView is fine, that one is skipped. Text
-        /// elements read the shared content, so set it first. Nothing is saved.
-        /// </summary>
-        public static void BindSampleStation(BalanceData balance, ContentData content)
-        {
-            DayView day = UnityEngine.Object.FindFirstObjectByType<DayView>(FindObjectsInactive.Include);
-            CreditsView credits = UnityEngine.Object.FindFirstObjectByType<CreditsView>(FindObjectsInactive.Include);
-            if (day == null && credits == null) return;
-            Run run = RunFactory.Create(balance, content, 1);
-            BindSampleViews(day, credits, run);
-        }
-
-        private static void BindSampleViews(DayView day, CreditsView credits, Run run)
-        {
-            if (day != null) day.Bind(run);
-            if (credits != null) credits.Bind(run);
-        }
-
-        /// <summary>
-        /// Shows how the sample station text comes out, for tests. It makes a day
-        /// label and a credits counter the way the builder does, loads the real
-        /// content, binds both to a sample run (day 1 of 7, starting credits) and
-        /// returns the text each one shows. The shared content is reset afterwards.
-        /// </summary>
-        public static void FillStationSample(out string dayLabel, out string creditsLabel)
-        {
-            BalanceData balance = LoadBalance();
-            if (balance == null) throw new InvalidOperationException("The balance could not be loaded.");
-
-            GameObject dayGo = new GameObject("SampleDayView");
-            GameObject dayTextGo = new GameObject("SampleDayText");
-            GameObject creditsGo = new GameObject("SampleCreditsView");
-            GameObject creditsTextGo = new GameObject("SampleCreditsText");
-            try
-            {
-                TextKeyView.SetShared(ContentData.Empty());
-                SpecObject d = new SpecObject();
-                d.name = dayTextGo.name;
-                d.textKey = "day_label";
-                ApplyText(dayTextGo, d, "sample");
-                SpecObject c = new SpecObject();
-                c.name = creditsTextGo.name;
-                c.textKey = "credits";
-                ApplyText(creditsTextGo, c, "sample");
-
-                DayView day = dayGo.AddComponent<DayView>();
-                day.dayText = dayTextGo.GetComponent<TextKeyView>();
-                CreditsView credits = creditsGo.AddComponent<CreditsView>();
-                credits.creditsText = creditsTextGo.GetComponent<TextKeyView>();
-
-                ContentData content = LoadContent();
-                TextKeyView.SetShared(content);
-                RefreshAllTexts();
-                BindSampleViews(day, credits, RunFactory.Create(balance, content, 1));
-
-                dayLabel = dayTextGo.GetComponent<TextMesh>().text;
-                creditsLabel = creditsTextGo.GetComponent<TextMesh>().text;
-            }
-            finally
-            {
-                TextKeyView.SetShared(ContentData.Empty());
-                UnityEngine.Object.DestroyImmediate(dayGo);
-                UnityEngine.Object.DestroyImmediate(dayTextGo);
-                UnityEngine.Object.DestroyImmediate(creditsGo);
-                UnityEngine.Object.DestroyImmediate(creditsTextGo);
-            }
-        }
-
-        /// <summary>
         /// Shows how the builder's text fill works for one key, for tests. It makes
         /// a text element the way the builder does (before any content is loaded),
         /// optionally hides it like a closed panel, then, when contentLoaded is true,
@@ -2239,6 +1971,53 @@ namespace GoodEnoughRepairs.EditorTools
             }
         }
 
+        /// <summary>
+        /// Every ISampleView in the open scene (hidden objects too), in name order.
+        /// </summary>
+        public static List<ISampleView> SceneSampleViews()
+        {
+            MonoBehaviour[] all = UnityEngine.Object.FindObjectsByType<MonoBehaviour>(
+                FindObjectsInactive.Include, FindObjectsSortMode.None);
+            List<MonoBehaviour> found = new List<MonoBehaviour>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null && all[i] is ISampleView) found.Add(all[i]);
+            }
+            found.Sort((a, b) =>
+            {
+                int byName = string.CompareOrdinal(a.name, b.name);
+                return byName != 0 ? byName : a.GetInstanceID().CompareTo(b.GetInstanceID());
+            });
+            List<ISampleView> result = new List<ISampleView>();
+            for (int i = 0; i < found.Count; i++) result.Add((ISampleView)found[i]);
+            return result;
+        }
+
+        /// <summary>
+        /// Asks views to show their sample. Every view that is not a subject is
+        /// called first, in list order, each with its own fresh run (seeds 2, 3, ...),
+        /// then every subject, each with its own fresh run (seed 1). The dialog text
+        /// (default "release") and the conditions are passed on unchanged.
+        /// </summary>
+        public static void ShowSamples(IList<ISampleView> views, IList<ISampleView> subjects, BalanceData balance,
+            ContentData content, string dialog, int[] conditions)
+        {
+            string shownDialog = string.IsNullOrEmpty(dialog) ? DefaultDialog : dialog;
+            int seed = 2;
+            for (int i = 0; i < views.Count; i++)
+            {
+                ISampleView v = views[i];
+                if (v == null || subjects.Contains(v)) continue;
+                v.ShowSample(RunFactory.Create(balance, content, seed), balance, false, shownDialog, conditions);
+                seed++;
+            }
+            for (int i = 0; i < subjects.Count; i++)
+            {
+                if (subjects[i] == null) continue;
+                subjects[i].ShowSample(RunFactory.Create(balance, content, 1), balance, true, shownDialog, conditions);
+            }
+        }
+
         // changed comes in as "the prefab or a sprite changed" and goes out as
         // "anything in this spec changed" (the scene included).
         private static void PlaceInScene(PrefabSpec spec, string specPath, ref bool changed, out bool photographed)
@@ -2251,7 +2030,7 @@ namespace GoodEnoughRepairs.EditorTools
             bool sceneChanged = false;
 
             // Anchors are read first: a missing one stops the build before any change.
-            // A missing Station instance is added under StationView (a scene change).
+            // A missing Station instance is added under the station object (a scene change).
             bool stationAdded;
             Dictionary<int, Transform> anchors = LoadAnchors(sc, specPath, out stationAdded);
             if (stationAdded) sceneChanged = true;
@@ -2317,6 +2096,7 @@ namespace GoodEnoughRepairs.EditorTools
 
             List<GameObject> instances = new List<GameObject>();
             List<string> fields = new List<string>();
+            List<string> stationTypes = new List<string>();
             bool placedChanged;
             if (hasBays)
             {
@@ -2332,9 +2112,9 @@ namespace GoodEnoughRepairs.EditorTools
                         b.rectX, b.rectY, b.rectW, b.rectH, true, anchor, out placedChanged));
                     if (placedChanged) sceneChanged = true;
 
-                    // An anchor bay is connected only when it names a field.
-                    if (anchor != null) fields.Add(string.IsNullOrEmpty(b.stationField) ? "" : b.stationField);
-                    else fields.Add(string.IsNullOrEmpty(b.stationField) ? "bay" + b.bay + "View" : b.stationField);
+                    // Connected only when the entry names a field.
+                    fields.Add(b.stationField ?? "");
+                    stationTypes.Add(StationTypeFor(sc, b));
                 }
             }
             else
@@ -2344,31 +2124,29 @@ namespace GoodEnoughRepairs.EditorTools
                 instances.Add(PlaceOne(prefab, existing, spec.root.name, cam, sc,
                     sc.rectX, sc.rectY, sc.rectW, sc.rectH, sc.rectW > 0f, null, out placedChanged));
                 if (placedChanged) sceneChanged = true;
-                fields.Add(sc.stationField);
+                fields.Add(sc.stationField ?? "");
+                stationTypes.Add(sc.station_component ?? "");
             }
 
-            StationView station = null;
+            Dictionary<string, Component> stations = new Dictionary<string, Component>();
             for (int i = 0; i < instances.Count; i++)
             {
                 if (string.IsNullOrEmpty(fields[i])) continue;
-                if (station == null)
+                Component station;
+                if (!stations.TryGetValue(stationTypes[i], out station))
                 {
                     bool created;
-                    station = GetStation(out created);
+                    station = GetStation(FindComponentType(stationTypes[i]), out created);
                     if (created) sceneChanged = true;
+                    stations[stationTypes[i]] = station;
                 }
-                if (ConnectStation(station, fields[i], instances[i], specPath)) sceneChanged = true;
+                if (ConnectStationField(station, fields[i], instances[i], specPath)) sceneChanged = true;
             }
 
             GameObject first = instances[0];
-            ShipView view = first.GetComponent<ShipView>();
-            InventoryView invView = first.GetComponent<InventoryView>();
-            WarningView warnView = first.GetComponent<WarningView>();
-            CreditsView creditsView = first.GetComponent<CreditsView>();
-            DaySummaryView summaryView = first.GetComponent<DaySummaryView>();
 
-            // The warning's and the summary's UI buttons need an event system in the scene.
-            if (warnView != null || summaryView != null)
+            // UI buttons need an event system in the scene.
+            if (first.GetComponentsInChildren<Canvas>(true).Length > 0)
             {
                 int objectsBefore = CountSceneObjects();
                 UiParts.EnsureEventSystem();
@@ -2394,74 +2172,33 @@ namespace GoodEnoughRepairs.EditorTools
             bool shotCurrent = requested && !ShotIsStale(ShotPath(sc.screenshot), DataFiles());
             if (ScreenshotDecision.ShouldPhotograph(requested, changed, shotCurrent))
             {
-                if (view == null && invView == null && warnView == null && creditsView == null &&
-                    summaryView == null)
+                ISampleView[] subjects = first.GetComponents<ISampleView>();
+                if (subjects.Length == 0)
                 {
-                    throw Fail(specPath,
-                        "a screenshot needs a ShipView, an InventoryView, a WarningView, a CreditsView or a DaySummaryView on the prefab root");
-                }
-                List<ShipView> others = new List<ShipView>();
-                for (int i = 1; i < instances.Count; i++)
-                {
-                    ShipView v = instances[i].GetComponent<ShipView>();
-                    if (v != null) others.Add(v);
+                    throw Fail(specPath, "a screenshot needs a component that implements ISampleView on the prefab root");
                 }
                 bool refSize = sc.refWidth > 0f && sc.refHeight > 0f && (screenPlacement || AnyAnchor(sc));
                 int w = refSize ? Mathf.RoundToInt(sc.refWidth) : 1280;
                 int h = refSize ? Mathf.RoundToInt(sc.refHeight) : 720;
-                TakeScreenshot(view, others, invView, warnView, creditsView, summaryView, sc.sampleDialog, cam,
-                    sc.screenshot, SampleOverrides(sc, specPath), w, h, specPath);
+                TakeScreenshot(subjects, cam, sc.screenshot, sc.sampleDialog, SampleOverrides(sc, specPath),
+                    w, h, specPath);
                 photographed = true;
             }
 
             if (screenPlacement) cam.ResetAspect();
 
-            // Load the saved scene again, so the shown sample state (bars, text, the
-            // open dialog) is dropped and never carried into the next build.
+            // Load the saved scene again, so the shown sample state is dropped and
+            // never carried into the next build.
             EditorSceneManager.OpenScene(sc.path, OpenSceneMode.Single);
         }
 
-        // Gives every ShipView in the open scene its own sample ship (seeds from
-        // firstSeed), so no '{' text shows. Not saved: done after the scene is saved.
-        private static void FillSampleShips(BalanceData balance, int surplusMargin, int firstSeed)
-        {
-            ShipView[] views = UnityEngine.Object.FindObjectsByType<ShipView>(
-                FindObjectsInactive.Include, FindObjectsSortMode.None);
-            Array.Sort(views, (a, b) => string.CompareOrdinal(a.name, b.name));
-            for (int i = 0; i < views.Length; i++)
-            {
-                Ship s = ShipFactory.Create(balance, balance.days[0], new System.Random(firstSeed + i));
-                DockingBays db = new DockingBays();
-                db.TryDock(s);
-                views[i].Bind(new BuyRelease(db, new Inventory(), balance), null);
-                views[i].Show(s, surplusMargin, null);
-            }
-        }
-
-        // A copy of the balance in which no day has ships. A run made from it ends
-        // its first day as soon as it starts: the real rules charge the upkeep and
-        // build the day summary. Used only for the day summary sample.
-        private static BalanceData EmptyDaysCopy(BalanceData balance)
-        {
-            BalanceData copy = JsonUtility.FromJson<BalanceData>(JsonUtility.ToJson(balance));
-            if (copy.days != null)
-            {
-                for (int i = 0; i < copy.days.Length; i++)
-                {
-                    if (copy.days[i] != null) copy.days[i].ships = 0;
-                }
-            }
-            return copy;
-        }
-
-        // Done after the scene is saved: showing the sample changes bar scales and
-        // colors, and that must not end up in the scene file.
-        private static void TakeScreenshot(ShipView view, List<ShipView> others, InventoryView invView,
-            WarningView warnView, CreditsView creditsView, DaySummaryView summaryView, string dialog, Camera cam,
-            string fileName, int[] conditions, int w, int h, string specPath)
+        // Done after the scene is saved: showing the sample changes the scene, and
+        // that must not end up in the scene file.
+        private static void TakeScreenshot(ISampleView[] subjects, Camera cam, string fileName, string dialog,
+            int[] conditions, int w, int h, string specPath)
         {
             BalanceData balance = LoadBalance();
-            if (balance == null) throw Fail(specPath, "the balance could not be loaded for the sample ship");
+            if (balance == null) throw Fail(specPath, "the balance could not be loaded for the sample");
 
             // The content is read once for this shot. Text elements read the shared
             // content; in batch mode nothing else sets it.
@@ -2471,119 +2208,10 @@ namespace GoodEnoughRepairs.EditorTools
             // The text elements were filled when the prefab was built, before the
             // content was loaded. Fill all of them again now, hidden panels included,
             // so labels no view fills itself show their ui_text.json string.
-            // The views then fill their own number lines below.
             RefreshAllTexts();
 
-            // The day label and the credits counter (if the scene has them) show the
-            // sample run in every shot: "Day 1 of 7" and the starting credits, never
-            // the raw template. The summary shot below binds them to its own run.
-            BindSampleStation(balance, content);
-
-            // Every shot except the warning shot is taken with the warning dialog
-            // closed. In edit mode WarningView.Awake does not run, so the dialog
-            // would stay open (with raw text) in the scene.
-            if (warnView == null)
-            {
-                WarningView sceneWarning = UnityEngine.Object.FindFirstObjectByType<WarningView>(
-                    FindObjectsInactive.Include);
-                if (sceneWarning != null) sceneWarning.Close();
-            }
-
-            int surplusMargin = BarBand.SurplusMargin(balance.requiredFighterPercent, balance.requiredFreighterPercent);
-            Ship ship = ShipFactory.Create(balance, balance.days[0], new System.Random(1));
-            DockingBays bays = new DockingBays();
-            bays.TryDock(ship);
-            Inventory inventory = new Inventory();
-
-            if (view != null)
-            {
-                view.Bind(new BuyRelease(bays, inventory, balance), null);
-                view.Show(ship, surplusMargin, conditions);
-
-                // Other bays get their own sample ship.
-                for (int i = 0; i < others.Count; i++)
-                {
-                    Ship extra = ShipFactory.Create(balance, balance.days[0], new System.Random(i + 2));
-                    DockingBays extraBays = new DockingBays();
-                    extraBays.TryDock(extra);
-                    others[i].Bind(new BuyRelease(extraBays, new Inventory(), balance), null);
-                    others[i].Show(extra, surplusMargin, conditions);
-                }
-            }
-            else if (warnView != null)
-            {
-                // Every bay ship view in the scene gets its own sample ship.
-                FillSampleShips(balance, surplusMargin, 2);
-
-                BuyRelease commands = new BuyRelease(bays, inventory, balance);
-                warnView.Bind(commands, content);
-                if (dialog == "buy")
-                {
-                    bool opened = false;
-                    PartType[] types = PartTypes.All;
-                    for (int i = 0; i < types.Length && !opened; i++)
-                    {
-                        opened = warnView.OpenBuy(ship, types[i]);
-                    }
-                    if (!opened) throw Fail(specPath, "the sample ship has no slot that can be bought");
-                }
-                else
-                {
-                    // Opens the release warning: the mechanic's line, payment,
-                    // penalty and net lines are filled from the sample ship.
-                    if (!warnView.OpenRelease(ship)) throw Fail(specPath, "the sample ship cannot be released");
-                }
-            }
-            else if (creditsView != null)
-            {
-                // Every bay ship view in the scene gets its own sample ship. The
-                // credits counter is already bound to the sample run (the starting
-                // credits from balance.json) by BindSampleStation above.
-                FillSampleShips(balance, surplusMargin, 2);
-            }
-            else if (summaryView != null)
-            {
-                // Every bay ship view in the scene gets its own sample ship.
-                FillSampleShips(balance, surplusMargin, 2);
-
-                Run run = RunFactory.Create(EmptyDaysCopy(balance), content, 1);
-
-                // The credits counter behind the panel (if the scene has one) follows
-                // the same run, so it reads the run's credits and agrees with the
-                // summary's balance line. Bound before the day starts, so it also
-                // shows the upkeep change.
-                CreditsView sceneCredits = UnityEngine.Object.FindFirstObjectByType<CreditsView>(
-                    FindObjectsInactive.Include);
-                if (sceneCredits != null) sceneCredits.Bind(run);
-
-                // The day label (if the scene has one) follows the same run too.
-                DayView sceneDay = UnityEngine.Object.FindFirstObjectByType<DayView>(
-                    FindObjectsInactive.Include);
-                if (sceneDay != null) sceneDay.Bind(run);
-
-                // Bind first, then play a sample day through the run's own rules: the
-                // day ends at once (no ships), and the view opens with the summary.
-                summaryView.Bind(run, null, null);
-                RunResult started = run.StartDay();
-                if (!started.Success) throw Fail(specPath, "the sample run could not start its day");
-                if (!summaryView.IsOpen) throw Fail(specPath, "the day summary did not open for the sample day");
-            }
-            else
-            {
-                // Every bay ship view in the scene gets its own sample ship.
-                FillSampleShips(balance, surplusMargin, 2);
-
-                // The sample ship's five parts go into inventory slots 1-5.
-                PartType[] types = PartTypes.All;
-                for (int i = 0; i < types.Length; i++)
-                {
-                    Part real = ship.GetPart(types[i]);
-                    int condition = conditions[i] >= 0 ? conditions[i] : (real == null ? 0 : real.Condition);
-                    int slot;
-                    inventory.TryAdd(new Part(types[i], condition), out slot);
-                }
-                invView.Bind(new PartMoves(inventory, balance), balance);
-            }
+            // Every view in the scene shows its own sample. Subjects come last.
+            ShowSamples(SceneSampleViews(), new List<ISampleView>(subjects), balance, content, dialog, conditions);
 
             RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
             RenderTexture oldTarget = cam.targetTexture;

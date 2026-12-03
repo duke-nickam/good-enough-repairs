@@ -12,7 +12,7 @@ namespace GoodEnoughRepairs
     /// shows it and forwards the buttons. All words come from ui_text.json
     /// through the text elements (TextKeyView); this view only sets keys and numbers.
     /// </summary>
-    public sealed class DaySummaryView : MonoBehaviour
+    public sealed class DaySummaryView : MonoBehaviour, ISampleView
     {
         [Tooltip("Holds all the panel objects. Hidden until a day ends. Must not be the object with this view.")]
         public GameObject panelRoot;
@@ -77,6 +77,43 @@ namespace GoodEnoughRepairs
                 playAgainButton.onClick.RemoveListener(PressPlayAgain);
                 playAgainButton.onClick.AddListener(PressPlayAgain);
             }
+        }
+
+        /// <summary>
+        /// Sample for screenshots. Only the subject opens the panel: it plays a
+        /// sample day on a copy of the balance with no ships, through the run's own
+        /// StartDay, so the day ends at once and the real rules charge the upkeep.
+        /// The credits counter and day label in the scene (if any) follow the same
+        /// run. Not a subject: nothing is shown, the panel stays closed.
+        /// </summary>
+        public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
+        {
+            if (!isSubject) return;
+
+            BalanceData copy = JsonUtility.FromJson<BalanceData>(JsonUtility.ToJson(balance));
+            if (copy.days != null)
+            {
+                for (int i = 0; i < copy.days.Length; i++)
+                {
+                    if (copy.days[i] != null) copy.days[i].ships = 0;
+                }
+            }
+            Run own = RunFactory.Create(copy, TextKeyView.Shared ?? ContentData.Empty(), 1);
+
+            CreditsView credits = FindFirstObjectByType<CreditsView>(FindObjectsInactive.Include);
+            if (credits != null) credits.Bind(own);
+            DayView day = FindFirstObjectByType<DayView>(FindObjectsInactive.Include);
+            if (day != null) day.Bind(own);
+
+            Bind(own, null, null);
+            RunResult started = own.StartDay();
+            if (!started.Success) throw new InvalidOperationException("The sample run could not start its day.");
+            if (!IsOpen) throw new InvalidOperationException("The day summary did not open for the sample day.");
+        }
+
+        /// <summary>Nothing to center.</summary>
+        public void CenterOn(Vector3 worldPoint)
+        {
         }
 
         private void OnDestroy()

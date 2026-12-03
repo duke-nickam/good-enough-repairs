@@ -48,7 +48,7 @@ namespace GoodEnoughRepairs
     /// </summary>
     // Order -110 runs before ShipView (-100): the drag-before-click rule needs it.
     [DefaultExecutionOrder(-110)]
-    public sealed class InventoryView : MonoBehaviour
+    public sealed class InventoryView : MonoBehaviour, ISampleView
     {
         private static InventoryView draggingView;
 
@@ -61,7 +61,7 @@ namespace GoodEnoughRepairs
         [Tooltip("One entry per inventory slot (10), in slot order.")]
         public InventorySlotRefs[] slots = MakeSlots();
 
-        [Tooltip("Dropping a part on this sprite bins it at once.")]
+        [Tooltip("Dropping a part here bins it at once.")]
         public SpriteRenderer binArea;
 
         [Tooltip("Optional. Dropping a part on this sprite (not on a slot) puts it in the first free slot.")]
@@ -104,6 +104,33 @@ namespace GoodEnoughRepairs
                 moves.PartBinned += OnBinned;
             }
             Refresh();
+        }
+
+        /// <summary>
+        /// Sample for screenshots. Only the subject shows content: the five parts of
+        /// the sample ship go into inventory slots 1-5, with the sample conditions
+        /// where given. A view that is not the subject is left as it is.
+        /// </summary>
+        public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
+        {
+            if (!isSubject) return;
+            Ship ship = SampleSupport.DockFirst(run);
+            PartType[] types = PartTypes.All;
+            for (int i = 0; i < types.Length; i++)
+            {
+                Part real = ship.GetPart(types[i]);
+                int condition = conditions != null && i < conditions.Length && conditions[i] >= 0
+                    ? conditions[i]
+                    : (real == null ? 0 : real.Condition);
+                int slot;
+                run.Moves.Inventory.TryAdd(new Part(types[i], condition), out slot);
+            }
+            Bind(run.Moves, balance);
+        }
+
+        /// <summary>Nothing to center.</summary>
+        public void CenterOn(Vector3 worldPoint)
+        {
         }
 
         /// <summary>Redraws every slot from the inventory.</summary>
