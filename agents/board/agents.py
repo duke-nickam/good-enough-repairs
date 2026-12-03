@@ -200,6 +200,19 @@ Never reject because the agent did not run or report a check itself."""
 UNITY_MADE = (".unity", ".prefab", ".asset", ".meta")  # files only Unity writes
 
 
+class UsageLimit(Exception):
+    """The Claude account hit its usage limit. Not an agent's failure: the runner stops and nothing counts as an
+    attempt. Deliberately not an AgentError, so no handler turns it into a rejection."""
+
+
+def check_usage_limit(text):
+    """Raises UsageLimit when a CLI reply says the account's usage limit is reached."""
+    t = text or ""
+    if "usage_limit_reached" in t or ('"is_error":true' in t and "You've hit your" in t and "limit" in t):
+        m = re.search(r"You've hit your[^\"\n]*", t)
+        raise UsageLimit(m.group(0) if m else "usage limit reached")
+
+
 class AgentError(RuntimeError):
     pass
 
@@ -613,6 +626,7 @@ class ClaudeAgents:
                     break  # without the tool flags it could not read the code: report the failure instead
                 if res.returncode == 0:
                     break
+        check_usage_limit((res.stdout or "") + (res.stderr or ""))
         if res.returncode != 0:
             raise AgentError(f"{AGENTS[agent]} call failed: {cli_error(res)}")
         data = json.loads(res.stdout)
@@ -637,6 +651,7 @@ class ClaudeAgents:
         cmd += ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--tools", ""]
         res = subprocess.run(cmd, input=line, capture_output=True, text=True, encoding="utf-8", cwd=tmp, timeout=900,
                              env={**os.environ})
+        check_usage_limit((res.stdout or "") + (res.stderr or ""))
         data = None
         for out in (res.stdout or "").splitlines():
             try:
