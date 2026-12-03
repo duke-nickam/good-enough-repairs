@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace GoodEnoughRepairs
 {
@@ -9,14 +8,16 @@ namespace GoodEnoughRepairs
     /// It hides again (and clears the marker) when the player moves or bins a part,
     /// or when the day ends. It holds no rules and changes no game state.
     /// The line text is data from mechanic_lines.json, never written in code.
+    /// The line is written into the TextMesh every time the box shows, so a
+    /// TextKeyView on the same object (placeholder key) never leaves stale text.
     /// </summary>
     public sealed class HintView : MonoBehaviour, ISampleView
     {
         [Tooltip("Optional. The object shown and hidden with the hint. Empty means this object.")]
         public GameObject panel;
 
-        [Tooltip("Text element that shows the mechanic line.")]
-        public Text lineText;
+        [Tooltip("Text element that shows the mechanic line. The view writes the text from code.")]
+        public TextMesh lineText;
 
         private Run run;
         private InventoryView inventory;
@@ -56,6 +57,13 @@ namespace GoodEnoughRepairs
             Hide();
         }
 
+        /// <summary>Writes a line into the text element and shows the box. No marks are set.</summary>
+        public void ShowLine(string line)
+        {
+            if (lineText != null) lineText.text = line ?? "";
+            Target.SetActive(true);
+        }
+
         private void OnDestroy()
         {
             if (run == null) return;
@@ -70,8 +78,7 @@ namespace GoodEnoughRepairs
         {
             if (hint == null) return;
             ClearMarks();
-            if (lineText != null) lineText.text = hint.Line ?? "";
-            Target.SetActive(true);
+            ShowLine(hint.Line);
 
             if (hint.IsInventory)
             {
@@ -120,8 +127,7 @@ namespace GoodEnoughRepairs
         public void ShowSample(Run sampleRun, BalanceData balance, bool isSubject, string dialog, int[] conditions)
         {
             string line = sampleRun == null ? "" : sampleRun.Content.GetLine(MomentKeys.FallbackHint);
-            if (lineText != null) lineText.text = line;
-            Target.SetActive(true);
+            ShowLine(line);
         }
 
         /// <summary>Nothing to center.</summary>
