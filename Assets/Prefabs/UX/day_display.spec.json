@@ -1,0 +1,25 @@
+{
+  "prefabPath": "Assets/Prefabs/UX/DayDisplay.prefab",
+  "sprites": [
+    { "key": "box", "path": "Assets/Prefabs/UX/ShipInBayArt/PlaceholderBox.png",
+      "pivotX": 0.5, "pivotY": 0.5, "pixelsPerUnit": 4 }
+  ],
+  "root": { "name": "DayDisplay", "components": [ "DayView" ] },
+  "objects": [
+    { "name": "Frame", "sprite": "box", "color": "track", "sortingOrder": 0,
+      "posX": 0, "posY": 0, "scaleX": 3.4, "scaleY": 1.0 },
+    { "name": "Back", "sprite": "box", "color": "panel", "sortingOrder": 1,
+      "posX": 0, "posY": 0, "scaleX": 3.2, "scaleY": 0.8 },
+    { "name": "DayText", "textKey": "day_label", "sortingOrder": 2,
+      "posX": 0, "posY": 0, "textSize": 0.4, "textAlign": "center" }
+  ],
+  "links": [
+    { "owner": "DayDisplay", "component": "DayView", "field": "dayText", "index": -1,
+      "target": "DayText", "targetType": "TextKeyView" }
+  ],
+  "scene": {
+    "path": "Assets/Scenes/Main.unity",
+    "stationField": "dayView",
+    "worldX": 3.0, "worldY": 4.3, "worldScale": 0.8
+  }
+}

@@ -657,6 +657,7 @@ MonoBehaviour:
   inventoryView: {fileID: 1213096928}
   warningView: {fileID: 316179426}
   creditsView: {fileID: 1596788982}
+  dayView: {fileID: 1853872461}
   summaryView: {fileID: 1155538839}
 --- !u!4 &859815445
 Transform:
@@ -1161,6 +1162,82 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7989025401f615b4d9aac366a3c97e4e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: GoodEnoughRepairs.UX::GoodEnoughRepairs.CreditsView
+--- !u!1001 &1853872460
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 948085032135349634, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 0.8
+      objectReference: {fileID: 0}
+    - target: {fileID: 948085032135349634, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.8
+      objectReference: {fileID: 0}
+    - target: {fileID: 948085032135349634, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 3
+      objectReference: {fileID: 0}
+    - target: {fileID: 948085032135349634, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 4.3
+      objectReference: {fileID: 0}
+    - target: {fileID: 948085032135349634, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 948085032135349634, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 948085032135349634, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 948085032135349634, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 948085032135349634, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 948085032135349634, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 948085032135349634, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 948085032135349634, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7410260757915503820, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+      propertyPath: m_Name
+      value: DayDisplay
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+--- !u!114 &1853872461 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 1696146693734889023, guid: 8679ed2376256f84982e820dd2edda6d, type: 3}
+  m_PrefabInstance: {fileID: 1853872460}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1f3a45d047c34f9468970d7f65fd91c4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: GoodEnoughRepairs.UX::GoodEnoughRepairs.DayView
 --- !u!1001 &111811422314286050
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -1237,3 +1314,4 @@ SceneRoots:
   - {fileID: 1529552980}
   - {fileID: 284885854}
   - {fileID: 864538818}
+  - {fileID: 1853872460}
