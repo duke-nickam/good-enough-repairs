@@ -1,4 +1,5 @@
 using System.IO;
+using GoodEnoughRepairs.EditorTools;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -120,6 +121,24 @@ namespace GoodEnoughRepairs.Tests
             Run run = Make(1000, 120, 250, 1, 12);
             Assert.AreEqual(7, run.TotalDays);
             Assert.AreEqual(GameRules.RunDays, run.TotalDays);
+        }
+
+        [Test]
+        public void SampleStationTextIsFilledFromUiText()
+        {
+            // The builder's screenshot sample: the real ui_text.json, a sample run
+            // (day 1 of 7, starting credits from balance.json), no raw template left.
+            BalanceData balance = PrefabSpecBuilder.LoadBalance();
+            Assert.IsNotNull(balance);
+
+            string day;
+            string credits;
+            PrefabSpecBuilder.FillStationSample(out day, out credits);
+
+            Assert.AreEqual("Day 1 of 7", day);
+            Assert.AreEqual("Credits: " + balance.startingCredits, credits);
+            Assert.IsFalse(day.Contains("{"));
+            Assert.IsFalse(credits.Contains("{"));
         }
 
         [Test]

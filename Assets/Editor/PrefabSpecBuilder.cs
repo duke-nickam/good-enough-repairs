@@ -52,6 +52,10 @@
  *   button labels) then show their ui_text.json string, not the raw [key]. The
  *   views fill their own number lines after that. The refresh is done after the
  *   scene is saved and the scene is loaded again afterwards, so it is not saved.
+ *   In every shot, a DayView and a CreditsView in the scene are bound to a sample
+ *   run (day 1 of 7, the starting credits from balance.json), so the day label
+ *   reads "Day 1 of 7" and the credits "Credits: <number>", never the raw
+ *   template. The words come from the day_label and credits keys of ui_text.json.
  *
  * UNCHANGED BUILD WRITES NOTHING
  *   A build with a spec that has not changed leaves the prefab files, the scene
@@ -238,6 +242,8 @@
  *                      3). For the inventory, warning, credits and summary shots,
  *                      every ShipView in the scene gets its own sample ship too, so
  *                      no '{' text shows.
+ *                      In every shot, a DayView and a CreditsView in the scene show
+ *                      the sample run: "Day 1 of 7" and the starting credits.
  *                      Every shot except the warning shot is taken with the warning
  *                      dialog hidden.
  *                      All of this is done after the scene is saved, so the shown
@@ -2121,6 +2127,77 @@ namespace GoodEnoughRepairs.EditorTools
         }
 
         /// <summary>
+        /// Binds the day label and the credits counter of the open scene (hidden
+        /// ones too) to a sample run: day 1 of 7 and the starting credits. A scene
+        /// with no DayView or no CreditsView is fine, that one is skipped. Text
+        /// elements read the shared content, so load it first. Nothing is saved.
+        /// </summary>
+        public static void BindSampleStation(BalanceData balance)
+        {
+            DayView day = UnityEngine.Object.FindFirstObjectByType<DayView>(FindObjectsInactive.Include);
+            CreditsView credits = UnityEngine.Object.FindFirstObjectByType<CreditsView>(FindObjectsInactive.Include);
+            if (day == null && credits == null) return;
+            Run run = RunFactory.Create(balance, LoadContent(), 1);
+            BindSampleViews(day, credits, run);
+        }
+
+        private static void BindSampleViews(DayView day, CreditsView credits, Run run)
+        {
+            if (day != null) day.Bind(run);
+            if (credits != null) credits.Bind(run);
+        }
+
+        /// <summary>
+        /// Shows how the sample station text comes out, for tests. It makes a day
+        /// label and a credits counter the way the builder does, loads the real
+        /// content, binds both to a sample run (day 1 of 7, starting credits) and
+        /// returns the text each one shows. The shared content is reset afterwards.
+        /// </summary>
+        public static void FillStationSample(out string dayLabel, out string creditsLabel)
+        {
+            BalanceData balance = LoadBalance();
+            if (balance == null) throw new InvalidOperationException("The balance could not be loaded.");
+
+            GameObject dayGo = new GameObject("SampleDayView");
+            GameObject dayTextGo = new GameObject("SampleDayText");
+            GameObject creditsGo = new GameObject("SampleCreditsView");
+            GameObject creditsTextGo = new GameObject("SampleCreditsText");
+            try
+            {
+                TextKeyView.SetShared(ContentData.Empty());
+                SpecObject d = new SpecObject();
+                d.name = dayTextGo.name;
+                d.textKey = "day_label";
+                ApplyText(dayTextGo, d, "sample");
+                SpecObject c = new SpecObject();
+                c.name = creditsTextGo.name;
+                c.textKey = "credits";
+                ApplyText(creditsTextGo, c, "sample");
+
+                DayView day = dayGo.AddComponent<DayView>();
+                day.dayText = dayTextGo.GetComponent<TextKeyView>();
+                CreditsView credits = creditsGo.AddComponent<CreditsView>();
+                credits.creditsText = creditsTextGo.GetComponent<TextKeyView>();
+
+                ContentData content = LoadContent();
+                TextKeyView.SetShared(content);
+                RefreshAllTexts();
+                BindSampleViews(day, credits, RunFactory.Create(balance, content, 1));
+
+                dayLabel = dayTextGo.GetComponent<TextMesh>().text;
+                creditsLabel = creditsTextGo.GetComponent<TextMesh>().text;
+            }
+            finally
+            {
+                TextKeyView.SetShared(ContentData.Empty());
+                UnityEngine.Object.DestroyImmediate(dayGo);
+                UnityEngine.Object.DestroyImmediate(dayTextGo);
+                UnityEngine.Object.DestroyImmediate(creditsGo);
+                UnityEngine.Object.DestroyImmediate(creditsTextGo);
+            }
+        }
+
+        /// <summary>
         /// Shows how the builder's text fill works for one key, for tests. It makes
         /// a text element the way the builder does (before any content is loaded),
         /// optionally hides it like a closed panel, then, when contentLoaded is true,
@@ -2381,6 +2458,11 @@ namespace GoodEnoughRepairs.EditorTools
             // so labels no view fills itself show their ui_text.json string.
             // The views then fill their own number lines below.
             RefreshAllTexts();
+
+            // The day label and the credits counter (if the scene has them) show the
+            // sample run in every shot: "Day 1 of 7" and the starting credits, never
+            // the raw template. The summary shot below binds them to its own run.
+            BindSampleStation(balance);
 
             // Every shot except the warning shot is taken with the warning dialog
             // closed. In edit mode WarningView.Awake does not run, so the dialog
