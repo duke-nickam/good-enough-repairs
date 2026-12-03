@@ -37,19 +37,21 @@
  *   StationView link set).
  *   A spec with a screenshot is photographed when it changed, when no earlier
  *   shot of it exists in the temp folder ger_shots (outside the project), or when
- *   a game data file (balance.json or a file in content/) is newer than the
- *   earlier shot, so a text change in ui_text.json always gives a new shot. A spec
- *   that did not change, has its shot and has no newer data is not photographed.
+ *   a game data file (balance.json or a file in content/) or the builder's own
+ *   source (Assets/Editor/PrefabSpecBuilder.cs) is newer than the earlier shot,
+ *   so a text change in ui_text.json, or a change in how the builder shows a
+ *   sample, always gives a new shot. A spec that did not change, has its shot and
+ *   has nothing newer is not photographed.
  *   Nothing is stored in the project for this, so an unchanged build leaves no
  *   Git diff.
  *   To photograph everything again, delete the ger_shots folder in the system temp
  *   folder. The decision is ScreenshotDecision.ShouldPhotograph.
  *
  * TEXT IN SCREENSHOTS
- *   Before a shot, the builder loads the content files and then refreshes every
- *   text element (TextKeyView) in the open scene, hidden panels included. Text
- *   elements that no view fills itself (for example the summary title, note and
- *   button labels) then show their ui_text.json string, not the raw [key]. The
+ *   Before a shot, the builder loads the content files (once) and then refreshes
+ *   every text element (TextKeyView) in the open scene, hidden panels included.
+ *   Text elements that no view fills itself (for example the summary title, note
+ *   and button labels) then show their ui_text.json string, not the raw [key]. The
  *   views fill their own number lines after that. The refresh is done after the
  *   scene is saved and the scene is loaded again afterwards, so it is not saved.
  *   In every shot, a DayView and a CreditsView in the scene are bound to a sample
@@ -228,7 +230,8 @@
  *                      Empty means no screenshot. It is saved in the system temp
  *                      folder under ger_shots, outside the project. It is taken
  *                      only for a changed spec, one with no earlier shot, or one
- *                      with newer game data (see ONE LINE PER SPEC above). Before the shot
+ *                      with newer game data or a newer builder (see ONE LINE PER
+ *                      SPEC above). Before the shot
  *                      the builder shows a docked sample ship (day 1, seed 1) on the
  *                      instance, or, for an InventoryView, the sample ship's five
  *                      parts in inventory slots 1-5, or, for a WarningView, the
@@ -2071,9 +2074,16 @@ namespace GoodEnoughRepairs.EditorTools
             return Path.GetFullPath(Path.Combine(dir, fileName));
         }
 
+        /// <summary>The builder's own source file (Assets/Editor/PrefabSpecBuilder.cs).</summary>
+        public static string BuilderSourceFile()
+        {
+            return Path.Combine(Application.dataPath, "Editor/PrefabSpecBuilder.cs");
+        }
+
         /// <summary>
-        /// The game data files a screenshot depends on: balance.json and every JSON
-        /// file in content/. Used to retake a shot when the text or numbers changed.
+        /// The files a screenshot depends on: balance.json, every JSON file in
+        /// content/, and the builder's own source (a change in how the builder shows
+        /// a sample must retake the shots). Used to retake a shot when any is newer.
         /// </summary>
         public static string[] DataFiles()
         {
@@ -2087,11 +2097,13 @@ namespace GoodEnoughRepairs.EditorTools
                 Array.Sort(found, StringComparer.Ordinal);
                 files.AddRange(found);
             }
+            string source = BuilderSourceFile();
+            if (File.Exists(source)) files.Add(source);
             return files.ToArray();
         }
 
         /// <summary>
-        /// True when the shot file is missing, or any of the data files was written
+        /// True when the shot file is missing, or any of the given files was written
         /// after it. A stale shot may show old text (for example raw [key] text).
         /// </summary>
         public static bool ShotIsStale(string shotPath, string[] dataFiles)
@@ -2130,14 +2142,14 @@ namespace GoodEnoughRepairs.EditorTools
         /// Binds the day label and the credits counter of the open scene (hidden
         /// ones too) to a sample run: day 1 of 7 and the starting credits. A scene
         /// with no DayView or no CreditsView is fine, that one is skipped. Text
-        /// elements read the shared content, so load it first. Nothing is saved.
+        /// elements read the shared content, so set it first. Nothing is saved.
         /// </summary>
-        public static void BindSampleStation(BalanceData balance)
+        public static void BindSampleStation(BalanceData balance, ContentData content)
         {
             DayView day = UnityEngine.Object.FindFirstObjectByType<DayView>(FindObjectsInactive.Include);
             CreditsView credits = UnityEngine.Object.FindFirstObjectByType<CreditsView>(FindObjectsInactive.Include);
             if (day == null && credits == null) return;
-            Run run = RunFactory.Create(balance, LoadContent(), 1);
+            Run run = RunFactory.Create(balance, content, 1);
             BindSampleViews(day, credits, run);
         }
 
@@ -2376,8 +2388,9 @@ namespace GoodEnoughRepairs.EditorTools
             Debug.Log("MADE: " + sc.path);
 
             bool requested = !string.IsNullOrEmpty(sc.screenshot);
-            // An earlier shot counts only when it is newer than every data file, so a
-            // text change in ui_text.json gives a new shot.
+            // An earlier shot counts only when it is newer than every data file and
+            // the builder's source, so a text change in ui_text.json or a change in
+            // the builder gives a new shot.
             bool shotCurrent = requested && !ShotIsStale(ShotPath(sc.screenshot), DataFiles());
             if (ScreenshotDecision.ShouldPhotograph(requested, changed, shotCurrent))
             {
@@ -2450,8 +2463,10 @@ namespace GoodEnoughRepairs.EditorTools
             BalanceData balance = LoadBalance();
             if (balance == null) throw Fail(specPath, "the balance could not be loaded for the sample ship");
 
-            // Text elements read the shared content; in batch mode nothing else sets it.
-            TextKeyView.SetShared(LoadContent());
+            // The content is read once for this shot. Text elements read the shared
+            // content; in batch mode nothing else sets it.
+            ContentData content = LoadContent();
+            TextKeyView.SetShared(content);
 
             // The text elements were filled when the prefab was built, before the
             // content was loaded. Fill all of them again now, hidden panels included,
@@ -2462,7 +2477,7 @@ namespace GoodEnoughRepairs.EditorTools
             // The day label and the credits counter (if the scene has them) show the
             // sample run in every shot: "Day 1 of 7" and the starting credits, never
             // the raw template. The summary shot below binds them to its own run.
-            BindSampleStation(balance);
+            BindSampleStation(balance, content);
 
             // Every shot except the warning shot is taken with the warning dialog
             // closed. In edit mode WarningView.Awake does not run, so the dialog
@@ -2501,7 +2516,7 @@ namespace GoodEnoughRepairs.EditorTools
                 FillSampleShips(balance, surplusMargin, 2);
 
                 BuyRelease commands = new BuyRelease(bays, inventory, balance);
-                warnView.Bind(commands, LoadContent());
+                warnView.Bind(commands, content);
                 if (dialog == "buy")
                 {
                     bool opened = false;
@@ -2521,19 +2536,17 @@ namespace GoodEnoughRepairs.EditorTools
             }
             else if (creditsView != null)
             {
-                // Every bay ship view in the scene gets its own sample ship.
+                // Every bay ship view in the scene gets its own sample ship. The
+                // credits counter is already bound to the sample run (the starting
+                // credits from balance.json) by BindSampleStation above.
                 FillSampleShips(balance, surplusMargin, 2);
-
-                // The credits of a sample run: the starting credits from balance.json.
-                Run run = RunFactory.Create(balance, LoadContent(), 1);
-                creditsView.Bind(run);
             }
             else if (summaryView != null)
             {
                 // Every bay ship view in the scene gets its own sample ship.
                 FillSampleShips(balance, surplusMargin, 2);
 
-                Run run = RunFactory.Create(EmptyDaysCopy(balance), LoadContent(), 1);
+                Run run = RunFactory.Create(EmptyDaysCopy(balance), content, 1);
 
                 // The credits counter behind the panel (if the scene has one) follows
                 // the same run, so it reads the run's credits and agrees with the

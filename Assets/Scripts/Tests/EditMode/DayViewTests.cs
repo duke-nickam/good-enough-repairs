@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using GoodEnoughRepairs.EditorTools;
 using NUnit.Framework;
@@ -139,6 +140,49 @@ namespace GoodEnoughRepairs.Tests
             Assert.AreEqual("Credits: " + balance.startingCredits, credits);
             Assert.IsFalse(day.Contains("{"));
             Assert.IsFalse(credits.Contains("{"));
+        }
+
+        [Test]
+        public void ShotIsStaleWhenTheShotIsMissing()
+        {
+            string missing = Path.Combine(Path.GetTempPath(), "ger_test_missing_" + Guid.NewGuid().ToString("N") + ".png");
+            Assert.IsTrue(PrefabSpecBuilder.ShotIsStale(missing, new string[0]));
+        }
+
+        [Test]
+        public void ShotIsStaleWhenTheBuilderFileIsNewerThanTheShot()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "ger_test_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string shot = Path.Combine(dir, "shot.png");
+                string builder = Path.Combine(dir, "PrefabSpecBuilder.cs");
+                File.WriteAllText(shot, "x");
+                File.WriteAllText(builder, "x");
+                DateTime now = DateTime.UtcNow;
+                File.SetLastWriteTimeUtc(shot, now.AddMinutes(-10));
+                File.SetLastWriteTimeUtc(builder, now);
+
+                Assert.IsTrue(PrefabSpecBuilder.ShotIsStale(shot, new[] { builder }));
+
+                // A shot taken after the builder changed is current.
+                File.SetLastWriteTimeUtc(shot, now.AddMinutes(10));
+                Assert.IsFalse(PrefabSpecBuilder.ShotIsStale(shot, new[] { builder }));
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        [Test]
+        public void DataFilesIncludeTheBuilderSource()
+        {
+            string[] files = PrefabSpecBuilder.DataFiles();
+            string source = PrefabSpecBuilder.BuilderSourceFile();
+            Assert.IsTrue(File.Exists(source));
+            Assert.Contains(source, files);
         }
 
         [Test]
