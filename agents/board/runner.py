@@ -395,7 +395,7 @@ class Runner:
         usages, problems, plan = [], None, None
         for _ in range(2):  # one retry if the plan breaks the rules
             try:
-                plan, usage, _model = self.agents.plan(thread, summary, self.ws.list_files(), problems, epic=epic)
+                plan, usage, _model = self.agents.plan(thread, summary, self.repo_listing(), problems, epic=epic)
             except (AgentError, ValueError) as e:
                 log("Director", f"request #{r.number}: reply unusable ({e})")
                 problems, plan = [f"reply unusable: {e}"], None
@@ -940,7 +940,7 @@ class Runner:
         for _ in range(2):  # one retry if the planned task breaks the plan rules
             try:
                 verdict, usage, _ = self.agents.triage(card.to_markdown(), question, self.thread_text(issue),
-                                                       self.board_summary(items), repo, problems)
+                                                       self.board_summary(items), self.repo_listing(), problems)
                 used.append(usage)
             except (AgentError, ValueError) as e:
                 log("Director", f"#{n}: triage reply unusable ({e})")
@@ -1122,6 +1122,12 @@ class Runner:
                 if name:
                     names.add(name)
         return names
+
+    def repo_listing(self):
+        """The repo's file names for the Director, and the screenshot names its specs make."""
+        names = sorted(self.screenshot_names())
+        return (self.ws.list_files() + "\n\nScreenshots the specs make (the names a task's \"screenshots\" may use): "
+                + (", ".join(names) or "none yet"))
 
     def add_screenshots(self, n, card, wanted):
         """A review asked for pictures it did not get: the next attempt's review gets them. -> the names added."""

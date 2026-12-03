@@ -292,7 +292,8 @@ def screenshot_problems(k, task, shot_names, plan_specs):
             p.append(f"{k}: no spec makes the screenshot {name}; use a spec's \"screenshot\" value: "
                      + (", ".join(sorted(shot_names)) or "none yet"))
     if not shots and any("screenshot" in str(a).lower() for a in task.get("acceptance") or []):
-        p.append(f"{k}: a criterion is judged from a screenshot, so list the screenshots the review needs")
+        p.append(f"{k}: a criterion is judged from a screenshot, so list the screenshots the review needs, from: "
+                 + (", ".join(sorted(allowed)) or "none yet"))
     return p
 
 
