@@ -34,6 +34,13 @@ namespace GoodEnoughRepairs
         NoDayEnded
     }
 
+    /// <summary>Day type names, as used in the text keys day_type_quiet and day_type_busy.</summary>
+    public static class DayTypes
+    {
+        public const string Quiet = "quiet";
+        public const string Busy = "busy";
+    }
+
     /// <summary>Result of start-the-day or continue. Refusals never throw.</summary>
     public sealed class RunResult
     {
@@ -161,6 +168,11 @@ namespace GoodEnoughRepairs
         public int Day { get { return day; } }
         /// <summary>The number of days in a run (the GDD constant, 7).</summary>
         public int TotalDays { get { return lastDay; } }
+        /// <summary>
+        /// The type of the current day. Quiet for every day today; the busy days of
+        /// epic #61 change it here, in one place.
+        /// </summary>
+        public string DayType { get { return DayTypes.Quiet; } }
         public RunPhase Phase { get { return phase; } }
         public RunOutcome Outcome { get { return outcome; } }
         public bool IsOver { get { return phase == RunPhase.Over; } }
@@ -542,6 +554,121 @@ namespace GoodEnoughRepairs
             Total = total;
             Action<int, int> handler = Changed;
             if (handler != null) handler(dayNumber, total);
+        }
+    }
+
+    /// <summary>
+    /// What the day start screen shows, as plain data: open or closed, the upcoming
+    /// day, its type and its brief. The screen is open while the run waits before a
+    /// day. It opens when bound (a new run) and when Open is called (after Continue).
+    /// Start is the only way a day begins: it calls run.StartDay(). Until then no
+    /// upkeep is charged and no ship docks. The day start view only displays it.
+    /// </summary>
+    public sealed class DayStartState
+    {
+        /// <summary>Title template. {0} is the day.</summary>
+        public const string TitleKey = "day_start_title";
+        /// <summary>Brief template. {0} is the brief text from day_briefs.json.</summary>
+        public const string BriefKey = "day_start_brief";
+        /// <summary>Start button label key.</summary>
+        public const string StartKey = "day_start_button";
+
+        private Run run;
+        private Action onStarted;
+
+        public bool IsOpen { get; private set; }
+        /// <summary>The upcoming day shown.</summary>
+        public int Day { get; private set; }
+        /// <summary>The day type shown (quiet or busy).</summary>
+        public string DayType { get; private set; }
+
+        /// <summary>Fires after the state changed.</summary>
+        public event Action Changed;
+
+        /// <summary>Key of the day type's name, for example day_type_quiet.</summary>
+        public string TypeKey
+        {
+            get { return "day_type_" + (DayType ?? DayTypes.Quiet); }
+        }
+
+        /// <summary>
+        /// Connects to a run and opens the screen when the run waits before a day.
+        /// started is called after Start began the day.
+        /// </summary>
+        public void Bind(Run newRun, Action started)
+        {
+            run = newRun;
+            onStarted = started;
+            Open();
+        }
+
+        /// <summary>Disconnects from the run and closes.</summary>
+        public void Unbind()
+        {
+            run = null;
+            onStarted = null;
+            IsOpen = false;
+        }
+
+        /// <summary>Opens the screen for the run's upcoming day. Closes it when no day is waiting.</summary>
+        public void Open()
+        {
+            if (run == null || run.Phase != RunPhase.BeforeDay)
+            {
+                Close();
+                return;
+            }
+            IsOpen = true;
+            Day = run.Day;
+            DayType = run.DayType;
+            Raise();
+        }
+
+        /// <summary>Title text, from the content's template. Empty when closed.</summary>
+        public string TitleText(ContentData content)
+        {
+            if (!IsOpen) return "";
+            return (content ?? ContentData.Empty()).Text(TitleKey, Day);
+        }
+
+        /// <summary>Day type name, from the content. Empty when closed.</summary>
+        public string TypeText(ContentData content)
+        {
+            if (!IsOpen) return "";
+            return (content ?? ContentData.Empty()).Text(TypeKey);
+        }
+
+        /// <summary>The day's brief text from day_briefs.json. Empty when closed.</summary>
+        public string BriefText(ContentData content)
+        {
+            if (!IsOpen) return "";
+            ContentData c = content ?? ContentData.Empty();
+            return c.GetBrief(Day).reason;
+        }
+
+        /// <summary>Start: begins the day through the run, then closes. False when refused.</summary>
+        public bool PressStart()
+        {
+            if (!IsOpen || run == null) return false;
+            RunResult result = run.StartDay();
+            if (!result.Success) return false;
+            Action done = onStarted;
+            Close();
+            if (done != null) done();
+            return true;
+        }
+
+        private void Close()
+        {
+            bool was = IsOpen;
+            IsOpen = false;
+            if (was) Raise();
+        }
+
+        private void Raise()
+        {
+            Action handler = Changed;
+            if (handler != null) handler();
         }
     }
 
