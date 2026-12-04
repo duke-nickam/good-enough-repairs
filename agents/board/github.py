@@ -38,14 +38,24 @@ class GhError(RuntimeError):
     pass
 
 
+# Errors where the request never reached GitHub (no connection made), so trying again cannot repeat an action.
+CONNECT_ERRORS = ("TLS handshake timeout", "dial tcp", "connectex", "no such host", "could not resolve host")
+RETRY_WAITS = (5, 15, 30, 60)  # seconds between tries
+
+
 def gh(*args, stdin=None):
     exe = shutil.which("gh")
     if not exe:
         raise GhError("GitHub CLI not found. Install it: winget install GitHub.cli, then: gh auth login")
-    res = subprocess.run([exe, *args], input=stdin, capture_output=True, text=True, encoding="utf-8")
-    if res.returncode != 0:
-        raise GhError(f"gh {' '.join(args[:3])} failed: {(res.stderr or res.stdout).strip()[:600]}")
-    return res.stdout.strip()
+    for wait in RETRY_WAITS + (None,):
+        res = subprocess.run([exe, *args], input=stdin, capture_output=True, text=True, encoding="utf-8")
+        if res.returncode == 0:
+            return res.stdout.strip()
+        err = (res.stderr or res.stdout).strip()
+        if wait is None or not any(e.lower() in err.lower() for e in CONNECT_ERRORS):
+            raise GhError(f"gh {' '.join(args[:3])} failed: {err[:600]}")
+        print(f"  (GitHub not reachable, trying again in {wait} s: {err[:120]})", flush=True)
+        time.sleep(wait)
 
 
 def gh_json(*args, stdin=None):
