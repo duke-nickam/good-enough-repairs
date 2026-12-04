@@ -10,8 +10,8 @@
       "posX": 0, "posY": 0, "scaleX": 8.5, "scaleY": 1.05 },
     { "name": "Back", "sprite": "box", "color": "#1E2026F2", "sortingOrder": 9,
       "posX": 0, "posY": 0, "scaleX": 8.3, "scaleY": 0.9 },
-    { "name": "HintText", "textKey": "inventory_title", "sortingOrder": 10, "textColor": "#FFFFFF",
-      "posX": 0, "posY": 0, "textSize": 0.18, "textAlign": "center" }
+    { "name": "HintText", "textKey": "inventory_title", "sortingOrder": 11, "textColor": "#FFFFFF",
+      "posX": 0, "posY": 0, "textSize": 0.22, "textAlign": "center" }
   ],
   "links": [
     { "owner": "HintBanner", "component": "HintView", "field": "lineText", "index": -1,

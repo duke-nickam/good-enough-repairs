@@ -171,7 +171,7 @@ MeshRenderer:
   m_GlobalIlluminationMeshLod: 0
   m_SortingLayerID: 0
   m_SortingLayer: 0
-  m_SortingOrder: 10
+  m_SortingOrder: 11
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
 --- !u!102 &5758169488122258866
@@ -184,7 +184,7 @@ TextMesh:
   m_GameObject: {fileID: 7143234713254040684}
   m_Text: Inventory
   m_OffsetZ: 0
-  m_CharacterSize: 0.028125001
+  m_CharacterSize: 0.034375
   m_LineSpacing: 1
   m_Anchor: 4
   m_Alignment: 1
