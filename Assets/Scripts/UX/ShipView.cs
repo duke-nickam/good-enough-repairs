@@ -144,8 +144,8 @@ namespace GoodEnoughRepairs
     /// slotAreas are the five part slots as drag handles and drop targets, in the
     /// same order. The drag itself is run by InventoryView.
     ///
-    /// spareMarkers are five optional marker sprites, same order. The HintView
-    /// turns one on with MarkSpare to point at the spare part.
+    /// spareMarkers are five optional marker sprites, same order. All start
+    /// hidden. The HintView turns one on with MarkSpare to point at the spare part.
     /// </summary>
     // Order -100 runs after InventoryView (-110): the drag-before-click rule needs it.
     [DefaultExecutionOrder(-100)]
@@ -212,6 +212,12 @@ namespace GoodEnoughRepairs
         /// <summary>The ship shown now, or null for an empty bay.</summary>
         public Ship CurrentShip { get; private set; }
 
+        // Every spare marker starts hidden.
+        private void Awake()
+        {
+            ClearSpareMark();
+        }
+
         private void OnEnable()
         {
             if (!active.Contains(this)) active.Add(this);
@@ -244,15 +250,25 @@ namespace GoodEnoughRepairs
 
         /// <summary>
         /// Sample for screenshots: shows the first docked ship of the sample run,
-        /// with the sample conditions where given, and the spare-part marker on the
-        /// engine slot. The ship of the run is not changed.
+        /// with the sample conditions where given. Only the subject shows the
+        /// spare-part marker, on the engine slot. The ship of the run is not changed.
         /// </summary>
         public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
         {
             Ship ship = SampleSupport.DockFirst(run);
             Bind(run.Commands, null);
             Show(ship, SampleSupport.SurplusMargin(balance), conditions);
-            MarkSpare(PartType.Engine);
+            ApplySampleMarker(isSubject);
+        }
+
+        /// <summary>
+        /// The marker rule of the sample: the subject shows the marker on the
+        /// engine slot, any other view shows none.
+        /// </summary>
+        public void ApplySampleMarker(bool isSubject)
+        {
+            if (isSubject) MarkSpare(PartType.Engine);
+            else ClearSpareMark();
         }
 
         /// <summary>Shows the spare-part marker on the slot of a part type (and hides any other).</summary>

@@ -46,6 +46,9 @@ namespace GoodEnoughRepairs
     /// snaps back to where it was. The panel redraws on the PartMoved and
     /// PartBinned events.
     ///
+    /// Spare markers all start hidden, and every redraw hides them again except
+    /// the one of the slot marked as spare.
+    ///
     /// Bar marks: a mark is placed at fill X + full fill scale X * level / 100, so
     /// the bar sprite must be 1 world unit wide at scale 1 (like the ship bars).
     /// </summary>
@@ -83,6 +86,22 @@ namespace GoodEnoughRepairs
             InventorySlotRefs[] result = new InventorySlotRefs[GameRules.InventorySlots];
             for (int n = 0; n < result.Length; n++) result[n] = new InventorySlotRefs();
             return result;
+        }
+
+        // Every spare marker starts hidden.
+        private void Awake()
+        {
+            HideSpareMarkers();
+        }
+
+        private void HideSpareMarkers()
+        {
+            int count = slots == null ? 0 : slots.Length;
+            for (int i = 0; i < count; i++)
+            {
+                InventorySlotRefs s = slots[i];
+                if (s != null && s.spareMarker != null) s.spareMarker.enabled = false;
+            }
         }
 
         /// <summary>
@@ -156,6 +175,8 @@ namespace GoodEnoughRepairs
         /// <summary>Redraws every slot from the inventory.</summary>
         public void Refresh()
         {
+            // All markers off first, then only the marked slot's marker on.
+            HideSpareMarkers();
             CaptureScales();
             int count = slots == null ? 0 : slots.Length;
             for (int i = 0; i < count; i++)
@@ -164,7 +185,7 @@ namespace GoodEnoughRepairs
                 if (s == null) continue;
 
                 Part part = moves == null ? null : moves.Inventory.GetPart(i);
-                if (s.spareMarker != null) s.spareMarker.enabled = i == spareIndex;
+                if (s.spareMarker != null && i == spareIndex) s.spareMarker.enabled = true;
                 PlaceMarks(s, i);
                 if (s.fill == null) continue;
 
