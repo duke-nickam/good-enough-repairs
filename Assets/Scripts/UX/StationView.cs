@@ -4,11 +4,15 @@ namespace GoodEnoughRepairs
 {
     /// <summary>
     /// Entry point of the show layer. Add this component to Main.unity by hand.
-    /// Loads the balance and the text, creates the Run with the factory and starts
-    /// its days. The Run docks the ships and counts the day; this view only shows
-    /// them, hands the Run's commands to the other views and starts a new run on
-    /// Play again. It decides no rules: every ship and number comes from Logic,
-    /// every word from ui_text.json.
+    /// Loads the balance and the text, creates the Run with the factory and shows
+    /// the day start screen. The Run docks the ships and counts the day; this view
+    /// only shows them, hands the Run's commands to the other views and starts a
+    /// new run on Play again. It decides no rules: every ship and number comes from
+    /// Logic, every word from ui_text.json.
+    ///
+    /// A day begins only when Start is pressed on the day start screen: before it,
+    /// no upkeep is charged and no ship docks. The screen opens before day 1, after
+    /// Continue and after Play again.
     ///
     /// Each bay's ship view (a ShipInBay instance) already sits at its bay's
     /// anchor with the anchor's scale, placed by the builder. This view never
@@ -68,6 +72,13 @@ namespace GoodEnoughRepairs
 
         /// <summary>Optional day label prefab instance. Shows "Day N of 7" from the run.</summary>
         public DayView dayView;
+
+        /// <summary>
+        /// Optional day start screen prefab instance. It shows before every day and
+        /// starts the day with its Start button. With none assigned, the day starts
+        /// at once.
+        /// </summary>
+        public DayStartView dayStartView;
 
         /// <summary>Optional end-of-day summary prefab instance.</summary>
         public DaySummaryView summaryView;
@@ -134,7 +145,7 @@ namespace GoodEnoughRepairs
         }
 
         // Makes a fresh run (a new seed each time), connects every view to it and
-        // starts day 1. There is no day start screen yet, so the day starts at once.
+        // shows the day start screen. The day begins when Start is pressed.
         private void StartNewRun()
         {
             Disconnect();
@@ -157,7 +168,9 @@ namespace GoodEnoughRepairs
             if (hintView != null) hintView.Bind(newRun, inventoryView);
 
             ShowRun(newRun, surplusMargin);
-            newRun.StartDay();
+
+            if (dayStartView != null) dayStartView.Bind(newRun, null);
+            else newRun.StartDay();
         }
 
         /// <summary>
@@ -198,13 +211,16 @@ namespace GoodEnoughRepairs
             Unsubscribe();
             run.Commands.PartBought -= OnPartBought;
             if (hintView != null) hintView.Unbind();
+            if (dayStartView != null) dayStartView.Unbind();
             run = null;
         }
 
-        // Temporary: with no day start screen, the next day starts after Continue.
+        // After Continue the run waits before the next day: show the day start screen.
         private void OnContinued()
         {
-            if (run != null) run.StartDay();
+            if (run == null) return;
+            if (dayStartView != null) dayStartView.Open();
+            else run.StartDay();
         }
 
         private void OnPlayAgain()

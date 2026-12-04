@@ -1,0 +1,56 @@
+{
+  "prefabPath": "Assets/Prefabs/UX/DayStart.prefab",
+  "sprites": [
+    { "key": "box", "path": "Assets/Prefabs/UX/ShipInBayArt/PlaceholderBox.png",
+      "pivotX": 0.5, "pivotY": 0.5, "pixelsPerUnit": 4 }
+  ],
+  "root": { "name": "DayStart", "components": [ "DayStartView" ] },
+  "objects": [
+    { "name": "PanelRoot", "hidden": true },
+    { "name": "Backdrop", "parent": "PanelRoot", "sprite": "box", "color": "#000000A0",
+      "sortingOrder": 100, "scaleX": 40, "scaleY": 24 },
+    { "name": "BlockerCanvas", "parent": "PanelRoot", "sortingOrder": 100, "components": [ "Canvas" ] },
+    { "name": "BlockerImage", "parent": "BlockerCanvas", "scaleX": 40, "scaleY": 24,
+      "components": [ "Image" ] },
+    { "name": "Panel", "parent": "PanelRoot", "sprite": "box", "color": "#1E2026FF",
+      "sortingOrder": 101, "scaleX": 14, "scaleY": 7 },
+    { "name": "TextArea", "parent": "PanelRoot", "sprite": "box", "color": "#2C303AFF",
+      "sortingOrder": 102, "posX": 0, "posY": 0.2, "scaleX": 13.4, "scaleY": 4.2 },
+
+    { "name": "TitleText", "parent": "PanelRoot", "textKey": "day_start_title", "sortingOrder": 104,
+      "posX": 0, "posY": 2.75, "textSize": 0.5, "textAlign": "center" },
+    { "name": "TypeText", "parent": "PanelRoot", "textKey": "day_type_quiet", "sortingOrder": 104,
+      "textColor": "#D9822B", "posX": 0, "posY": 1.4, "textSize": 0.38, "textAlign": "center" },
+    { "name": "BriefText", "parent": "PanelRoot", "textKey": "day_start_brief", "sortingOrder": 104,
+      "posX": 0, "posY": 0, "textSize": 0.24, "textAlign": "center" },
+
+    { "name": "ButtonCanvas", "parent": "PanelRoot", "sortingOrder": 103, "components": [ "Canvas" ] },
+    { "name": "StartButton", "parent": "ButtonCanvas", "sprite": "box", "color": "passes",
+      "sortingOrder": 105, "posX": 0, "posY": -2.5, "scaleX": 3, "scaleY": 0.8,
+      "components": [ "Button" ] },
+    { "name": "StartText", "parent": "StartButton", "textKey": "day_start_button", "sortingOrder": 106,
+      "textColor": "#101216", "posX": 0, "posY": 0, "scaleX": 0.3333, "scaleY": 1.25,
+      "textSize": 0.3, "textAlign": "center" }
+  ],
+  "links": [
+    { "owner": "DayStart", "component": "DayStartView", "field": "panelRoot", "index": -1,
+      "target": "PanelRoot", "targetType": "GameObject" },
+    { "owner": "DayStart", "component": "DayStartView", "field": "clickBlocker", "index": -1,
+      "target": "BlockerImage", "targetType": "GameObject" },
+    { "owner": "DayStart", "component": "DayStartView", "field": "titleText", "index": -1,
+      "target": "TitleText", "targetType": "TextKeyView" },
+    { "owner": "DayStart", "component": "DayStartView", "field": "typeText", "index": -1,
+      "target": "TypeText", "targetType": "TextKeyView" },
+    { "owner": "DayStart", "component": "DayStartView", "field": "briefText", "index": -1,
+      "target": "BriefText", "targetType": "TextKeyView" },
+    { "owner": "DayStart", "component": "DayStartView", "field": "startButton", "index": -1,
+      "target": "StartButton", "targetType": "Button" }
+  ],
+  "scene": {
+    "path": "Assets/Scenes/Main.unity",
+    "station_component": "StationView",
+    "stationField": "dayStartView",
+    "worldX": 0, "worldY": -0.6, "worldScale": 1.2,
+    "screenshot": "day_start.png"
+  }
+}
