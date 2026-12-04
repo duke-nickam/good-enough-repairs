@@ -1232,7 +1232,7 @@ class Runner:
                         made.append(value)
                     elif key == "SCREENSHOT" and os.path.isfile(value):
                         taken[pathlib.Path(value).name] = value
-                    elif key == "SKIPPED (unchanged)":  # the builder kept this spec's shot: it is still current
+                    elif key in ("SKIPPED", "SKIPPED (unchanged)"):  # the builder kept this spec's current shot
                         name = spec_shot_name(self.ws.read(value)) if value.endswith(".spec.json") else None
                         if name:
                             current[name] = str(pathlib.Path(tempfile.gettempdir()) / "ger_shots" / name)
