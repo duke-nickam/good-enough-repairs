@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -142,6 +143,9 @@ namespace GoodEnoughRepairs
     ///
     /// slotAreas are the five part slots as drag handles and drop targets, in the
     /// same order. The drag itself is run by InventoryView.
+    ///
+    /// spareMarkers are five optional marker sprites, same order. All start
+    /// hidden. The HintView turns one on with MarkSpare to point at the spare part.
     /// </summary>
     // Order -100 runs after InventoryView (-110): the drag-before-click rule needs it.
     [DefaultExecutionOrder(-100)]
@@ -164,6 +168,10 @@ namespace GoodEnoughRepairs
         [Header("Drag and drop")]
         [Tooltip("Five part slot sprites, same order. Each is a drag handle (its bounds are the hit area) and a drop target.")]
         public SpriteRenderer[] slotAreas = new SpriteRenderer[GameRules.PartSlotsPerShip];
+
+        [Header("Spare part marker")]
+        [Tooltip("Five marker sprites, same order. Shown by the hint on the spare part's slot. Optional.")]
+        public SpriteRenderer[] spareMarkers = new SpriteRenderer[GameRules.PartSlotsPerShip];
 
         [Header("Buy and release")]
         [Tooltip("Five buy button sprites, same order. Each is a click area. Active only for an empty or weak slot.")]
@@ -204,6 +212,12 @@ namespace GoodEnoughRepairs
         /// <summary>The ship shown now, or null for an empty bay.</summary>
         public Ship CurrentShip { get; private set; }
 
+        // Every spare marker starts hidden.
+        private void Awake()
+        {
+            ClearSpareMark();
+        }
+
         private void OnEnable()
         {
             if (!active.Contains(this)) active.Add(this);
@@ -236,13 +250,44 @@ namespace GoodEnoughRepairs
 
         /// <summary>
         /// Sample for screenshots: shows the first docked ship of the sample run,
-        /// with the sample conditions where given. The ship of the run is not changed.
+        /// with the sample conditions where given. Only the subject shows the
+        /// spare-part marker, on the engine slot. The ship of the run is not changed.
         /// </summary>
         public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
         {
             Ship ship = SampleSupport.DockFirst(run);
             Bind(run.Commands, null);
             Show(ship, SampleSupport.SurplusMargin(balance), conditions);
+            ApplySampleMarker(isSubject);
+        }
+
+        /// <summary>
+        /// The marker rule of the sample: the subject shows the marker on the
+        /// engine slot, any other view shows none.
+        /// </summary>
+        public void ApplySampleMarker(bool isSubject)
+        {
+            if (isSubject) MarkSpare(PartType.Engine);
+            else ClearSpareMark();
+        }
+
+        /// <summary>Shows the spare-part marker on the slot of a part type (and hides any other).</summary>
+        public void MarkSpare(PartType type)
+        {
+            ClearSpareMark();
+            int index = Array.IndexOf(PartTypes.All, type);
+            if (index < 0 || spareMarkers == null || index >= spareMarkers.Length) return;
+            if (spareMarkers[index] != null) spareMarkers[index].enabled = true;
+        }
+
+        /// <summary>Hides every spare-part marker.</summary>
+        public void ClearSpareMark()
+        {
+            if (spareMarkers == null) return;
+            for (int i = 0; i < spareMarkers.Length; i++)
+            {
+                if (spareMarkers[i] != null) spareMarkers[i].enabled = false;
+            }
         }
 
         private void Update()
@@ -353,6 +398,7 @@ namespace GoodEnoughRepairs
         /// </summary>
         public void Show(Ship ship, int surplusMargin, int[] conditionOverrides)
         {
+            if (ship != CurrentShip) ClearSpareMark();
             CurrentShip = ship;
             if (ship == null)
             {

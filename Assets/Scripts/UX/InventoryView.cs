@@ -24,6 +24,9 @@ namespace GoodEnoughRepairs
 
         [Tooltip("Mark at the fighter's required level. Same parent as the fill.")]
         public Transform fighterMark;
+
+        [Tooltip("Optional. Marker shown by the hint when the spare part is in this slot.")]
+        public SpriteRenderer spareMarker;
     }
 
     /// <summary>
@@ -42,6 +45,9 @@ namespace GoodEnoughRepairs
     /// PartMoves.Bin. A refused move changes nothing, and the dragged sprite
     /// snaps back to where it was. The panel redraws on the PartMoved and
     /// PartBinned events.
+    ///
+    /// Spare markers all start hidden, and every redraw hides them again except
+    /// the one of the slot marked as spare.
     ///
     /// Bar marks: a mark is placed at fill X + full fill scale X * level / 100, so
     /// the bar sprite must be 1 world unit wide at scale 1 (like the ship bars).
@@ -73,12 +79,29 @@ namespace GoodEnoughRepairs
         private Vector3[] fullScales;
         private DragVisual drag;
         private PartSlot dragSource;
+        private int spareIndex = -1;
 
         private static InventorySlotRefs[] MakeSlots()
         {
             InventorySlotRefs[] result = new InventorySlotRefs[GameRules.InventorySlots];
             for (int n = 0; n < result.Length; n++) result[n] = new InventorySlotRefs();
             return result;
+        }
+
+        // Every spare marker starts hidden.
+        private void Awake()
+        {
+            HideSpareMarkers();
+        }
+
+        private void HideSpareMarkers()
+        {
+            int count = slots == null ? 0 : slots.Length;
+            for (int i = 0; i < count; i++)
+            {
+                InventorySlotRefs s = slots[i];
+                if (s != null && s.spareMarker != null) s.spareMarker.enabled = false;
+            }
         }
 
         /// <summary>
@@ -109,7 +132,8 @@ namespace GoodEnoughRepairs
         /// <summary>
         /// Sample for screenshots. Only the subject shows content: the five parts of
         /// the sample ship go into inventory slots 1-5, with the sample conditions
-        /// where given. A view that is not the subject is left as it is.
+        /// where given, and the spare-part marker on slot 1. A view that is not the
+        /// subject is left as it is.
         /// </summary>
         public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
         {
@@ -126,6 +150,7 @@ namespace GoodEnoughRepairs
                 run.Moves.Inventory.TryAdd(new Part(types[i], condition), out slot);
             }
             Bind(run.Moves, balance);
+            MarkSpare(0);
         }
 
         /// <summary>Nothing to center.</summary>
@@ -133,9 +158,25 @@ namespace GoodEnoughRepairs
         {
         }
 
+        /// <summary>Shows the spare-part marker on one inventory slot (and hides any other).</summary>
+        public void MarkSpare(int slotIndex)
+        {
+            spareIndex = slotIndex;
+            Refresh();
+        }
+
+        /// <summary>Hides the spare-part marker.</summary>
+        public void ClearSpareMark()
+        {
+            spareIndex = -1;
+            Refresh();
+        }
+
         /// <summary>Redraws every slot from the inventory.</summary>
         public void Refresh()
         {
+            // All markers off first, then only the marked slot's marker on.
+            HideSpareMarkers();
             CaptureScales();
             int count = slots == null ? 0 : slots.Length;
             for (int i = 0; i < count; i++)
@@ -144,6 +185,7 @@ namespace GoodEnoughRepairs
                 if (s == null) continue;
 
                 Part part = moves == null ? null : moves.Inventory.GetPart(i);
+                if (s.spareMarker != null && i == spareIndex) s.spareMarker.enabled = true;
                 PlaceMarks(s, i);
                 if (s.fill == null) continue;
 
