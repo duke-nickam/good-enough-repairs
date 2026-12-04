@@ -977,6 +977,12 @@ class Runner:
                 kind = "ask"
         if kind not in ("answer", "plan", "tool"):
             self.add_tokens(t, used)
+            v = verdict or {}
+            why = [str(v.get("summary") or "").strip()]  # the Director's own reason, for the designer
+            why += [f"- {q}" for q in v.get("questions") or []]
+            if problems and v.get("verdict") == "plan":
+                why += ["The task it planned broke these rules:"] + [f"- {x}" for x in problems]
+            self.triage_why = "\n".join(x for x in why if x)
             return False
         total = self.add_tokens(t, usages + used)
         if kind == "answer":
@@ -1039,10 +1045,12 @@ class Runner:
             question = ("The review rejected this task for work outside its files:\n\n" +
                         re.sub(r"<!-- crew:.*?-->", "", review).strip())
             log("Director", f"#{t.number}: the last review is blocked outside the task's files, deciding")
+            self.triage_why = ""
             if not self.triage(t, card, issue, question, [], AGENTS[card.reviewer], t.attempt):
+                why = f"\n\n{self.triage_why}" if self.triage_why else ""
                 self.board.comment(t.number, crew_comment(
-                    "Director", "I could not plan the missing piece within this epic's goal, so the designer decides.",
-                    "needs_designer", outside=True, triaged=True))
+                    "Director", "I could not plan the missing piece within this epic's goal, so the designer decides."
+                                + why, "needs_designer", outside=True, triaged=True))
 
     def block_on(self, t, card, m, attempt, who, question, total, text):
         """The blocked task depends on #m (a task or a tool request) and starts again with fresh attempts."""
