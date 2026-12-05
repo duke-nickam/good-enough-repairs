@@ -1,7 +1,12 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
+using GoodEnoughRepairs.EditorTools;
 using NUnit.Framework;
+using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace GoodEnoughRepairs.Tests
 {
@@ -11,10 +16,15 @@ namespace GoodEnoughRepairs.Tests
     /// commands. The views only call these, so these tests cover what each of the
     /// three views does. The station view tests check that a docked ship shows at
     /// its bay's position and scale and that an empty bay shows its empty box at
-    /// the same place. The scene itself is not needed.
+    /// the same place. Further tests cover the empty bay fixes: the EmptyText
+    /// position in the prefab and in the built scene, the shot staleness rule, and
+    /// the station's sample (box hidden, bay number filled), also in the built scene.
     /// </summary>
     public class BayViewTests
     {
+        private const string EmptySpecPath = "Assets/Prefabs/UX/empty_bay.spec.json";
+        private const string ScenePath = "Assets/Scenes/Main.unity";
+
         private BalanceData balance;
         private DockingBays bays;
         private Inventory inventory;
@@ -47,9 +57,10 @@ namespace GoodEnoughRepairs.Tests
         {
             for (int i = 0; i < made.Count; i++)
             {
-                if (made[i] != null) Object.DestroyImmediate(made[i]);
+                if (made[i] != null) UnityEngine.Object.DestroyImmediate(made[i]);
             }
             made.Clear();
+            TextKeyView.SetShared(ContentData.Empty());
         }
 
         // The inventory slot that holds this exact part, or -1.
@@ -104,6 +115,17 @@ namespace GoodEnoughRepairs.Tests
             station.bay2Empty = boxes[1];
             station.bay3Empty = boxes[2];
             return station;
+        }
+
+        // Adds a text element with the bay_empty key under an empty box.
+        private TextKeyView AddLabel(GameObject box)
+        {
+            GameObject child = new GameObject("EmptyText");
+            child.transform.SetParent(box.transform, false);
+            child.AddComponent<TextMesh>();
+            TextKeyView view = child.AddComponent<TextKeyView>();
+            view.textKey = "bay_empty";
+            return view;
         }
 
         private Run MakeRun()
@@ -237,6 +259,229 @@ namespace GoodEnoughRepairs.Tests
             Assert.IsFalse(views[bay].gameObject.activeSelf);
             Assert.AreEqual(BayPositions[bay], boxes[bay].transform.position);
             Assert.AreEqual(BayScales[bay], boxes[bay].transform.localScale);
+        }
+
+        // ---- fault 3: the bay number reaches the text inside each box
+
+        [Test]
+        public void ShowRunGivesEachBoxTextItsBayNumber()
+        {
+            ShipView[] views;
+            GameObject[] boxes;
+            StationView station = MakeStation(out views, out boxes);
+            TextKeyView[] labels = new TextKeyView[boxes.Length];
+            for (int i = 0; i < boxes.Length; i++) labels[i] = AddLabel(boxes[i]);
+            TextKeyView.SetShared(PrefabSpecBuilder.LoadContent());
+
+            station.ShowRun(MakeRun(), Margin());
+
+            for (int i = 0; i < labels.Length; i++)
+            {
+                string text = labels[i].GetComponent<TextMesh>().text;
+                Assert.IsFalse(text.Contains("{0}"), "bay " + (i + 1) + ": " + text);
+                Assert.IsTrue(text.Contains((i + 1).ToString()), "bay " + (i + 1) + ": " + text);
+            }
+        }
+
+        // ---- fault 2 and 3 in a sample (what the screenshot shows)
+
+        [Test]
+        public void SampleHidesTheBoxOfEveryBayWithAShipViewAndFillsTheNumber()
+        {
+            ShipView[] views;
+            GameObject[] boxes;
+            StationView station = MakeStation(out views, out boxes);
+            TextKeyView[] labels = new TextKeyView[boxes.Length];
+            for (int i = 0; i < boxes.Length; i++) labels[i] = AddLabel(boxes[i]);
+            TextKeyView.SetShared(PrefabSpecBuilder.LoadContent());
+
+            station.ShowSample(MakeRun(), balance, false, "release", new int[PartTypes.All.Length]);
+
+            for (int i = 0; i < boxes.Length; i++)
+            {
+                Assert.IsFalse(boxes[i].activeSelf, "empty box of bay " + (i + 1));
+                string text = labels[i].GetComponent<TextMesh>().text;
+                Assert.IsFalse(text.Contains("{0}"), "bay " + (i + 1) + ": " + text);
+            }
+        }
+
+        [Test]
+        public void SampleKeepsABoxWhoseBayHasNoShipView()
+        {
+            ShipView[] views;
+            GameObject[] boxes;
+            StationView station = MakeStation(out views, out boxes);
+            station.bay2View = null;
+
+            station.ShowSample(MakeRun(), balance, false, "release", new int[PartTypes.All.Length]);
+
+            Assert.IsFalse(boxes[0].activeSelf);
+            Assert.IsTrue(boxes[1].activeSelf);
+            Assert.IsFalse(boxes[2].activeSelf);
+        }
+
+        // ---- the built scene
+
+        // Opens Main.unity next to the open scene. Ignores the test when the scene
+        // or the empty bay has not been built yet.
+        private Scene OpenMainAdditive()
+        {
+            if (!File.Exists(ScenePath)) Assert.Ignore("Main.unity is not there yet.");
+            return EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Additive);
+        }
+
+        private static StationView FindStationIn(Scene scene)
+        {
+            GameObject[] roots = scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                StationView s = roots[i].GetComponentInChildren<StationView>(true);
+                if (s != null) return s;
+            }
+            return null;
+        }
+
+        [Test]
+        public void BuiltSceneSampleHidesEveryEmptyBoxAndFillsItsNumber()
+        {
+            Scene scene = OpenMainAdditive();
+            try
+            {
+                StationView station = FindStationIn(scene);
+                if (station == null || station.bay1Empty == null || station.bay2Empty == null ||
+                    station.bay3Empty == null)
+                {
+                    Assert.Ignore("The station or its empty boxes are not built yet.");
+                }
+                GameObject[] boxes = { station.bay1Empty, station.bay2Empty, station.bay3Empty };
+                TextKeyView.SetShared(PrefabSpecBuilder.LoadContent());
+
+                station.ShowSample(MakeRun(), balance, false, "release", new int[PartTypes.All.Length]);
+
+                for (int i = 0; i < boxes.Length; i++)
+                {
+                    Assert.IsFalse(boxes[i].activeSelf, "empty box of bay " + (i + 1));
+                    TextKeyView label = boxes[i].GetComponentInChildren<TextKeyView>(true);
+                    Assert.IsNotNull(label, "text inside the empty box of bay " + (i + 1));
+                    string text = label.GetComponent<TextMesh>().text;
+                    Assert.IsFalse(text.Contains("{0}"), "bay " + (i + 1) + ": " + text);
+                    Assert.IsTrue(text.Contains((i + 1).ToString()), "bay " + (i + 1) + ": " + text);
+                }
+            }
+            finally
+            {
+                EditorSceneManager.CloseScene(scene, true);
+            }
+        }
+
+        // ---- fault 1: EmptyText position, size and sorting reach the prefab and the scene
+
+        private static SpecObject EmptyTextSpec()
+        {
+            if (!File.Exists(EmptySpecPath)) Assert.Ignore("empty_bay.spec.json is not there.");
+            PrefabSpec spec = JsonUtility.FromJson<PrefabSpec>(File.ReadAllText(EmptySpecPath));
+            Assert.IsNotNull(spec);
+            for (int i = 0; i < spec.objects.Length; i++)
+            {
+                if (spec.objects[i].name == "EmptyText") return spec.objects[i];
+            }
+            Assert.Fail("EmptyText is not in empty_bay.spec.json");
+            return null;
+        }
+
+        private static void AssertEmptyTextMatches(Transform root, SpecObject want, string where)
+        {
+            Transform t = root.Find("EmptyText");
+            Assert.IsNotNull(t, where + ": EmptyText");
+            Assert.AreEqual(want.posX, t.localPosition.x, 0.0001f, where + " posX");
+            Assert.AreEqual(want.posY, t.localPosition.y, 0.0001f, where + " posY");
+            TextMesh tm = t.GetComponent<TextMesh>();
+            Assert.IsNotNull(tm, where + ": TextMesh");
+            float size = want.textSize > 0f ? want.textSize : 0.3f;
+            Assert.AreEqual(size / 6.4f, tm.characterSize, 0.0001f, where + " size");
+            MeshRenderer mr = t.GetComponent<MeshRenderer>();
+            Assert.IsNotNull(mr, where + ": MeshRenderer");
+            Assert.AreEqual(want.sortingOrder, mr.sortingOrder, where + " sorting");
+        }
+
+        [Test]
+        public void EmptyTextInThePrefabMatchesTheSpec()
+        {
+            SpecObject want = EmptyTextSpec();
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/UX/EmptyBay.prefab");
+            if (prefab == null) Assert.Ignore("EmptyBay.prefab is not built yet.");
+
+            AssertEmptyTextMatches(prefab.transform, want, "prefab");
+        }
+
+        [Test]
+        public void EmptyTextInTheSceneInstancesMatchesTheSpec()
+        {
+            SpecObject want = EmptyTextSpec();
+            Scene scene = OpenMainAdditive();
+            try
+            {
+                int found = 0;
+                GameObject[] roots = scene.GetRootGameObjects();
+                for (int i = 0; i < roots.Length; i++)
+                {
+                    if (!roots[i].name.StartsWith("EmptyBay_Bay", StringComparison.Ordinal)) continue;
+                    AssertEmptyTextMatches(roots[i].transform, want, roots[i].name);
+                    found++;
+                }
+                if (found == 0) Assert.Ignore("The EmptyBay instances are not built yet.");
+                Assert.AreEqual(GameRules.DockingBays, found);
+            }
+            finally
+            {
+                EditorSceneManager.CloseScene(scene, true);
+            }
+        }
+
+        [Test]
+        public void ShotIsStaleWhenTheSceneIsNewerThanTheShot()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "ger_bayview_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string shot = Path.Combine(dir, "shot.png");
+                string scene = Path.Combine(dir, "Main.unity");
+                File.WriteAllText(shot, "x");
+                File.WriteAllText(scene, "x");
+                DateTime now = DateTime.UtcNow;
+                File.SetLastWriteTimeUtc(shot, now.AddMinutes(-10));
+                File.SetLastWriteTimeUtc(scene, now.AddMinutes(-20));
+                Assert.IsFalse(PrefabSpecBuilder.ShotIsStale(shot, new[] { scene }));
+
+                File.SetLastWriteTimeUtc(scene, now);
+                Assert.IsTrue(PrefabSpecBuilder.ShotIsStale(shot, new[] { scene }));
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        [Test]
+        public void ShotDependenciesIncludeTheSceneAndEveryPrefab()
+        {
+            string[] deps = PrefabSpecBuilder.ShotDependencies(ScenePath);
+            List<string> full = new List<string>();
+            for (int i = 0; i < deps.Length; i++) full.Add(Path.GetFullPath(deps[i]));
+
+            if (File.Exists(ScenePath)) CollectionAssert.Contains(full, Path.GetFullPath(ScenePath));
+
+            string prefabs = Path.Combine(Application.dataPath, "Prefabs");
+            if (Directory.Exists(prefabs))
+            {
+                string[] found = Directory.GetFiles(prefabs, "*.prefab", SearchOption.AllDirectories);
+                for (int i = 0; i < found.Length; i++) CollectionAssert.Contains(full, Path.GetFullPath(found[i]));
+            }
+
+            // The game data files are still part of it.
+            string[] data = PrefabSpecBuilder.DataFiles();
+            for (int i = 0; i < data.Length; i++) CollectionAssert.Contains(full, Path.GetFullPath(data[i]));
         }
 
         [Test]
