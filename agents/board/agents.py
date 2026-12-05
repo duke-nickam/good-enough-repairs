@@ -181,7 +181,9 @@ type the note asks for (for example the file that defines an interface it names)
 revise. Never send a "where is this file" question to the designer: answer it from the file list.
 revise: the note is wrong or out of scope; the Programmer writes it again with your issues.
 ask: a question only the designer can decide is still open. Never send the designer a question the GDD,
-docs/crew/ or the task already answers, and never a question about code."""
+docs/crew/ or the task already answers, and never a question about code. A note that plans a change needing the
+designer first (technical design, "Changes that need the designer first": a package, project settings, licensed
+assets, upgrades, mass asset moves, a weaker test or check) is always ask, never approve."""
 
 REVIEW_FORMAT = """Reply with one JSON object only, no other text:
 {"verdict": "approve" or "reject", "summary": "<one sentence>",

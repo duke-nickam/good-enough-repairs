@@ -133,3 +133,5 @@ Use the component or API Unity currently recommends for the job. New work never 
 | The old Input Manager | The Input System |
 
 Existing legacy use is debt: it is listed here and not extended, and it is migrated when a request asks for it. When a choice is not obvious, the design note names the component and why.
+
+**Changes that need the designer first.** Work inside the task's scope that is easy to undo (code, specs, rebuilt prefabs, tests) needs no approval. These need the designer's approval before they are done, even when an API can do them: adding or removing a package, package resources or imported assets; changing project or player settings; third-party assets with a license; upgrading Unity or a package; deleting, moving or renaming many assets; skipping a test or weakening a check. The design note asks in one paragraph: what, why, the cheaper alternative, and what happens if the answer is no. After a yes, the step is done by an editor method that a check runs in batch mode, never by hand. A step that truly needs a person (a license, an account, an install) is asked the same way, with the exact steps and what to commit.
