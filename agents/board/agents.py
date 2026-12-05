@@ -175,7 +175,9 @@ NOTE_REVIEW_FORMAT = """Reply with one JSON object only, no other text:
 approve: the note builds what the task asks, within the GDD and its scope, and you answered all its questions.
 add_files: approve a file the card lacks only when the task cannot be done without it and it stays in the task's
 scope; the runner adds it to the card. A file outside the task's scope is a reason to revise, not to add. Add only
-an exact path the note says it read, or one it marks "(new)"; a guessed name is a reason to revise.
+an exact path the note says it read, one it marks "(new)", or the path the repo's file list shows for a file or
+type the note asks for (for example the file that defines an interface it names); a guessed name is a reason to
+revise. Never send a "where is this file" question to the designer: answer it from the file list.
 revise: the note is wrong or out of scope; the Programmer writes it again with your issues.
 ask: a question only the designer can decide is still open. Never send the designer a question the GDD,
 docs/crew/ or the task already answers, and never a question about code."""
@@ -789,10 +791,12 @@ class ClaudeAgents:
                                         images=images)
         return extract_json(text), usage, model
 
-    def review_note(self, card_md, note, thread):
+    def review_note(self, card_md, note, thread, repo_files=""):
         """The Director reviews the Programmer's design note, like a producer, before any code is written."""
         prompt = (f"GDD:\n\n{gdd_sections(self.gdd, ['*'])}\n\n---\n\nTask card:\n\n{card_md}\n\n---\n\n"
                   f"The Programmer's design note:\n\n{note}\n\n---\n\nEarlier in this task:\n\n{thread or 'nothing yet'}")
+        if repo_files:
+            prompt += f"\n\n---\n\nThe repo's files (to find a file the note needs; you cannot read them):\n\n{repo_files}"
         if self.crew_docs:
             prompt += f"\n\n---\n\nThe crew's documents (docs/crew/), approved by the designer:\n\n{self.crew_docs}"
         text, usage, model = self._call("director", "Task: review this design note.\n\n" + NOTE_REVIEW_FORMAT, prompt)
