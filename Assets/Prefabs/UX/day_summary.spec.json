@@ -36,12 +36,6 @@
       "components": [ "Button" ] },
     { "name": "ContinueText", "parent": "ContinueButton", "textKey": "summary_continue", "sortingOrder": 106,
       "textColor": "#101216", "posX": 0, "posY": 0, "scaleX": 0.3333, "scaleY": 1.25,
-      "textSize": 0.3, "textAlign": "center" },
-    { "name": "PlayAgainButton", "parent": "ButtonCanvas", "sprite": "box", "color": "passes",
-      "sortingOrder": 105, "posX": 0, "posY": -2.5, "scaleX": 3, "scaleY": 0.8,
-      "components": [ "Button" ] },
-    { "name": "PlayAgainText", "parent": "PlayAgainButton", "textKey": "run_end_play_again", "sortingOrder": 106,
-      "textColor": "#101216", "posX": 0, "posY": 0, "scaleX": 0.3333, "scaleY": 1.25,
       "textSize": 0.3, "textAlign": "center" }
   ],
   "links": [
@@ -62,9 +56,7 @@
     { "owner": "DaySummary", "component": "DaySummaryView", "field": "noteText", "index": -1,
       "target": "NoteText", "targetType": "TextKeyView" },
     { "owner": "DaySummary", "component": "DaySummaryView", "field": "continueButton", "index": -1,
-      "target": "ContinueButton", "targetType": "Button" },
-    { "owner": "DaySummary", "component": "DaySummaryView", "field": "playAgainButton", "index": -1,
-      "target": "PlayAgainButton", "targetType": "Button" }
+      "target": "ContinueButton", "targetType": "Button" }
   ],
   "scene": {
     "path": "Assets/Scenes/Main.unity",
