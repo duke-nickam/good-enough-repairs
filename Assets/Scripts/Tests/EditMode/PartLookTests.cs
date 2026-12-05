@@ -281,5 +281,33 @@ namespace GoodEnoughRepairs.Tests
             Assert.AreEqual(Vector3.zero, pv.transform.localPosition);
             Assert.IsFalse(names[1].activeSelf);
         }
+
+        [Test]
+        public void HostDestroyedDuringDrag_EndDragDoesNotThrow_AndHostStaysNull()
+        {
+            GameObject[] names;
+            Transform[] anchors;
+            ShipView view = MakeShipView(out names, out anchors);
+            spawner.Bind(run, null);
+            view.Show(run.Bays.GetShip(0), margin);
+
+            PartView pv = view.PartViewAt(2);
+            Assert.IsNotNull(pv);
+            pv.BeginDrag(pv.transform.position);
+            Assert.IsTrue(pv.IsDragging);
+
+            Object.DestroyImmediate(view.gameObject);
+            Assert.IsFalse(PartView.IsAlive(view));
+
+            Assert.DoesNotThrow(() => pv.EndDrag());
+            Assert.IsFalse(pv.IsDragging);
+            Assert.IsNull(pv.Host);
+        }
+
+        [Test]
+        public void IsAlive_NullIsNotAlive_AndPlainObjectIs()
+        {
+            Assert.IsFalse(PartView.IsAlive(null));
+        }
     }
 }

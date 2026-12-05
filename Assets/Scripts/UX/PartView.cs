@@ -62,13 +62,14 @@ namespace GoodEnoughRepairs
     /// One Part object: back, condition bar and name. It is the same object, with
     /// the same size and layout, on a ship slot and in an inventory slot. The
     /// bar color is given by the place it sits in (the place's rule), the name
-    /// comes from PartLabelView. It holds no rules and no player text.
+    /// comes from PartLabelView. It decides no game rules and holds no player text.
     ///
     /// A SortingGroup on the root keeps the part's sprites together, so the whole
     /// part is drawn above or below other things as one. While it is dragged, its
-    /// sorting order is raised by dragOrderBoost, so it is drawn above ships, the
-    /// inventory and the buy buttons. The bar fill's X scale at start is the full
-    /// bar (100%), and its sprite pivot is on the left edge.
+    /// sorting order is raised by dragOrderBoost (a default of 100, which the Part
+    /// prefab spec can set), so it is drawn above ships, the inventory and the buy
+    /// buttons. The bar fill's X scale at start is the full bar (100%), and its
+    /// sprite pivot is on the left edge.
     ///
     /// Everything is set up on first use, not in Awake, so it also works in edit mode.
     /// </summary>
@@ -84,7 +85,7 @@ namespace GoodEnoughRepairs
         [Tooltip("Shows the part name (TextMeshPro).")]
         public PartLabelView nameLabel;
 
-        [Tooltip("How far the sorting order is raised while the part is dragged.")]
+        [Tooltip("How far the sorting order is raised while the part is dragged. Default 100; the Part prefab spec can set it.")]
         public int dragOrderBoost = 100;
 
         private Vector3 fullBarScale = Vector3.one;
@@ -134,12 +135,16 @@ namespace GoodEnoughRepairs
             baseOrder = Group.sortingOrder;
         }
 
-        /// <summary>True when the host exists (it is not a destroyed object).</summary>
+        /// <summary>
+        /// True when the host exists. A host that is not a Unity object counts as
+        /// alive. A Unity object that was destroyed is not alive. Null is not alive.
+        /// </summary>
         public static bool IsAlive(IPartHost host)
         {
             if (host == null) return false;
             UnityEngine.Object o = host as UnityEngine.Object;
-            return o == null ? true : o != null;
+            if (ReferenceEquals(o, null)) return true;
+            return o != null;
         }
 
         /// <summary>Called by hosts only.</summary>
@@ -198,7 +203,10 @@ namespace GoodEnoughRepairs
 
         /// <summary>
         /// Ends the drag: the part goes back to the slot it left (the snap back of a
-        /// refused move). When the move worked, the spawner then puts it in its new slot.
+        /// refused move). When the move worked, the PartSpawner re-homes the part in
+        /// its new slot from the PartMoved event (it reconciles and attaches the
+        /// part to the slot that now holds it). If the old host is gone, the part
+        /// stays without a host.
         /// </summary>
         public void EndDrag()
         {
