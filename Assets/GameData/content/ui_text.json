@@ -54,6 +54,7 @@
     { "key": "run_end_credits_earned", "text": "Credits earned: {0}" },
     { "key": "run_end_ships_repaired", "text": "Ships repaired: {0}" },
     { "key": "run_end_parts_saved", "text": "Parts saved from the junkyard: {0}" },
+    { "key": "run_end_line", "text": "{0}" },
     { "key": "run_end_play_again", "text": "Play again" }
   ]
 }

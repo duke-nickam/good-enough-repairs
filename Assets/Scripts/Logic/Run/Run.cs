@@ -31,7 +31,8 @@ namespace GoodEnoughRepairs
         RunOver,
         DayInProgress,
         SummaryPending,
-        NoDayEnded
+        NoDayEnded,
+        RunNotOver
     }
 
     /// <summary>Day type names, as used in the text keys day_type_quiet and day_type_busy.</summary>
@@ -70,7 +71,8 @@ namespace GoodEnoughRepairs
     /// one by one (up to 3 docked), and the day ends when the last one is released.
     /// Upkeep is charged when the day starts. Credits may go below 0 during the day;
     /// bankruptcy is checked only at day end. The run ends on bankruptcy or after the
-    /// last day. Events fire after the state has changed. Make a run with RunFactory.
+    /// last day. After the last summary, OpenRunEnd shows the run end screen.
+    /// Events fire after the state has changed. Make a run with RunFactory.
     ///
     /// Fallback hint: once per run, the first time the credits drop below the day's
     /// starting balance (the credits after upkeep) while no part has been moved
@@ -105,6 +107,7 @@ namespace GoodEnoughRepairs
         private int shipsRepaired;
         private int totalEarned;
         private DaySummary lastSummary;
+        private RunEndSummary endSummary;
 
         private bool movedBetweenShips;
         private bool hintFired;
@@ -126,6 +129,9 @@ namespace GoodEnoughRepairs
 
         /// <summary>The run ended, with how.</summary>
         public event Action<RunOutcome> RunEnded;
+
+        /// <summary>The run end screen was opened (after the last summary), with what it shows.</summary>
+        public event Action<RunEndSummary> RunEndOpened;
 
         /// <summary>
         /// The fallback hint: fires once per run, after the state changed. It carries
@@ -190,6 +196,8 @@ namespace GoodEnoughRepairs
         public BuyRelease Commands { get { return buyRelease; } }
         /// <summary>The last finished day's summary, or null.</summary>
         public DaySummary LastSummary { get { return lastSummary; } }
+        /// <summary>What the run end screen shows (set when the run ends), or null while the run goes on.</summary>
+        public RunEndSummary EndSummary { get { return endSummary; } }
         /// <summary>Ships released without any penalty fill, over the run.</summary>
         public int ShipsRepaired { get { return shipsRepaired; } }
         /// <summary>Credits earned over the run (payments and scrap).</summary>
@@ -244,6 +252,18 @@ namespace GoodEnoughRepairs
             if (phase != RunPhase.DayEnded) return RunResult.Refused(RunRefusal.NoDayEnded);
             day++;
             phase = RunPhase.BeforeDay;
+            return RunResult.Ok();
+        }
+
+        /// <summary>
+        /// After the last day summary (day 7 or a bankruptcy): opens the run end
+        /// screen. Refused while the run goes on.
+        /// </summary>
+        public RunResult OpenRunEnd()
+        {
+            if (phase != RunPhase.Over || endSummary == null) return RunResult.Refused(RunRefusal.RunNotOver);
+            Action<RunEndSummary> handler = RunEndOpened;
+            if (handler != null) handler(endSummary);
             return RunResult.Ok();
         }
 
@@ -436,6 +456,13 @@ namespace GoodEnoughRepairs
             phase = over ? RunPhase.Over : RunPhase.DayEnded;
             if (isBankrupt) outcome = RunOutcome.Bankrupt;
             else if (isLast) outcome = RunOutcome.Won;
+
+            if (over)
+            {
+                // The closing line is picked once, here.
+                endSummary = new RunEndSummary(outcome, totalEarned, shipsRepaired,
+                    content.GetLine(RunEndSummary.LineKeyFor(outcome)));
+            }
 
             Action<DaySummary> ended = DayEnded;
             if (ended != null) ended(summary);
@@ -674,23 +701,21 @@ namespace GoodEnoughRepairs
 
     /// <summary>
     /// What the end-of-day panel shows, as plain data: open or closed, the title
-    /// key, which button is offered. The summary view only displays it and
-    /// forwards its buttons. It calls the run's commands and holds no other rules.
+    /// key and the Continue button. After the last day (or a bankruptcy) the same
+    /// button opens the run end screen through the run. The summary view only
+    /// displays it and forwards its button. It holds no other rules.
     /// </summary>
     public sealed class SummaryPanelState
     {
         /// <summary>Title template naming the day that ended. {0} is the day.</summary>
         public const string TitleDay = "summary_day_title";
-        public const string TitleWin = "run_end_title_win";
-        public const string TitleBankrupt = "run_end_title_bankrupt";
 
         private Run run;
         private Action onContinued;
-        private Action onPlayAgain;
 
         public bool IsOpen { get; private set; }
         public bool ShowsContinue { get; private set; }
-        public bool ShowsPlayAgain { get; private set; }
+        /// <summary>True when the shown summary ended the run (bankrupt or the last day).</summary>
         public bool IsRunOver { get; private set; }
         public string TitleKey { get; private set; }
         public DaySummary Shown { get; private set; }
@@ -700,14 +725,13 @@ namespace GoodEnoughRepairs
 
         /// <summary>
         /// Connects to a run and closes the panel. continued is called after
-        /// Continue moved the run on; playAgain when Play again is pressed.
+        /// Continue moved the run on to the next day (not when the run end opens).
         /// </summary>
-        public void Bind(Run newRun, Action continued, Action playAgain)
+        public void Bind(Run newRun, Action continued)
         {
             Unbind();
             run = newRun;
             onContinued = continued;
-            onPlayAgain = playAgain;
             if (run != null) run.DayEnded += OnDayEnded;
             Hide();
         }
@@ -732,11 +756,8 @@ namespace GoodEnoughRepairs
             Shown = summary;
             IsOpen = true;
             IsRunOver = summary.IsBankrupt || summary.IsLastDay;
-            ShowsContinue = !IsRunOver;
-            ShowsPlayAgain = IsRunOver;
-            if (summary.IsBankrupt) TitleKey = TitleBankrupt;
-            else if (summary.IsLastDay) TitleKey = TitleWin;
-            else TitleKey = TitleDay;
+            ShowsContinue = true;
+            TitleKey = TitleDay;
             Raise();
         }
 
@@ -744,7 +765,6 @@ namespace GoodEnoughRepairs
         {
             IsOpen = false;
             ShowsContinue = false;
-            ShowsPlayAgain = false;
             IsRunOver = false;
             Shown = null;
             Raise();
@@ -756,23 +776,24 @@ namespace GoodEnoughRepairs
             if (handler != null) handler();
         }
 
-        /// <summary>Continue: asks the run to move on, then closes. False when refused.</summary>
+        /// <summary>
+        /// Continue: asks the run to move on (or to open the run end screen when the
+        /// run is over), then closes. False when refused.
+        /// </summary>
         public bool PressContinue()
         {
             if (!IsOpen || !ShowsContinue || run == null) return false;
+            if (IsRunOver)
+            {
+                RunResult ended = run.OpenRunEnd();
+                if (!ended.Success) return false;
+                Hide();
+                return true;
+            }
             RunResult result = run.Continue();
             if (!result.Success) return false;
             Hide();
             if (onContinued != null) onContinued();
-            return true;
-        }
-
-        /// <summary>Play again: closes and asks for a new run. False when not offered.</summary>
-        public bool PressPlayAgain()
-        {
-            if (!IsOpen || !ShowsPlayAgain) return false;
-            Hide();
-            if (onPlayAgain != null) onPlayAgain();
             return true;
         }
     }
