@@ -7,15 +7,16 @@
   "root": { "name": "HintBanner", "components": [ "HintView" ] },
   "objects": [
     { "name": "Frame", "sprite": "box", "color": "#D9822B", "sortingOrder": 8,
-      "posX": 0, "posY": 0, "scaleX": 8.5, "scaleY": 1.05 },
+      "posX": 0, "posY": 0, "scaleX": 8.4, "scaleY": 1.3 },
     { "name": "Back", "sprite": "box", "color": "#1E2026F2", "sortingOrder": 9,
-      "posX": 0, "posY": 0, "scaleX": 8.3, "scaleY": 0.9 },
-    { "name": "HintText", "textKey": "inventory_title", "sortingOrder": 11, "textColor": "#FFFFFF",
-      "posX": 0, "posY": 0, "textSize": 0.22, "textAlign": "center" }
+      "posX": 0, "posY": 0, "scaleX": 8.2, "scaleY": 1.15 },
+    { "name": "HintText", "textMeshPro": true, "sortingOrder": 11, "textColor": "#FFFFFF",
+      "posX": 0, "posY": 0, "textWidth": 7.6, "textHeight": 1.0,
+      "textSize": 0.22, "textAlign": "center" }
   ],
   "links": [
     { "owner": "HintBanner", "component": "HintView", "field": "lineText", "index": -1,
-      "target": "HintText", "targetType": "TextMesh" }
+      "target": "HintText", "targetType": "TextMeshPro" }
   ],
   "scene": {
     "path": "Assets/Scenes/Main.unity",

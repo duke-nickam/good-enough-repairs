@@ -7,7 +7,8 @@
         "GoodEnoughRepairs.Logic",
         "GoodEnoughRepairs.Data",
         "GoodEnoughRepairs.UX",
-        "GoodEnoughRepairs.Editor"
+        "GoodEnoughRepairs.Editor",
+        "Unity.TextMeshPro"
     ],
     "includePlatforms": [
         "Editor"

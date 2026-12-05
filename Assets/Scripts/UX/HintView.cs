@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEngine;
 
 namespace GoodEnoughRepairs
@@ -8,18 +9,16 @@ namespace GoodEnoughRepairs
     /// It hides again (and clears the marker) when the player moves or bins a part,
     /// or when the day ends. It holds no rules and changes no game state.
     /// The line text is data from mechanic_lines.json, never written in code.
-    /// The builder gives every text element a TextKeyView (placeholder key). This
-    /// view switches that TextKeyView off (when binding and on every show), so it
-    /// gets no Start and no reload refresh and can never write ui_text.json text
-    /// over the mechanic's line. The view works the same when there is none.
+    /// The line is shown in a TextMeshPro text (MeshRenderer component). That text
+    /// has no TextKeyView: this view alone writes it.
     /// </summary>
     public sealed class HintView : MonoBehaviour, ISampleView
     {
         [Tooltip("Optional. The object shown and hidden with the hint. Empty means this object.")]
         public GameObject panel;
 
-        [Tooltip("Text element that shows the mechanic line. The view writes the text from code.")]
-        public TextMesh lineText;
+        [Tooltip("TextMeshPro text that shows the mechanic line. The view writes the text from code.")]
+        public TextMeshPro lineText;
 
         private Run run;
         private InventoryView inventory;
@@ -35,7 +34,6 @@ namespace GoodEnoughRepairs
             Unbind();
             run = newRun;
             inventory = inventoryView;
-            QuietKeyView();
             if (run != null)
             {
                 run.FallbackHint += OnHint;
@@ -63,17 +61,8 @@ namespace GoodEnoughRepairs
         /// <summary>Writes a line into the text element and shows the box. No marks are set.</summary>
         public void ShowLine(string line)
         {
-            QuietKeyView();
             if (lineText != null) lineText.text = line ?? "";
             Target.SetActive(true);
-        }
-
-        // Switches off a TextKeyView on the text element, so it cannot overwrite the line.
-        private void QuietKeyView()
-        {
-            if (lineText == null) return;
-            TextKeyView keyView = lineText.GetComponent<TextKeyView>();
-            if (keyView != null && keyView.enabled) keyView.enabled = false;
         }
 
         private void OnDestroy()
@@ -135,10 +124,13 @@ namespace GoodEnoughRepairs
             if (inventory != null) inventory.ClearSpareMark();
         }
 
-        /// <summary>Sample for screenshots: shows a sample fallback line from the content.</summary>
+        /// <summary>
+        /// Sample for screenshots: shows the longest fallback line from the content,
+        /// so the picture proves the worst case.
+        /// </summary>
         public void ShowSample(Run sampleRun, BalanceData balance, bool isSubject, string dialog, int[] conditions)
         {
-            string line = sampleRun == null ? "" : sampleRun.Content.GetLine(MomentKeys.FallbackHint);
+            string line = sampleRun == null ? "" : sampleRun.Content.LongestLine(MomentKeys.FallbackHint);
             ShowLine(line);
         }
 

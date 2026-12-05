@@ -4,7 +4,8 @@
     "references": [
         "GoodEnoughRepairs.UX",
         "GoodEnoughRepairs.Logic",
-        "GoodEnoughRepairs.Data"
+        "GoodEnoughRepairs.Data",
+        "Unity.TextMeshPro"
     ],
     "includePlatforms": [
         "Editor"
