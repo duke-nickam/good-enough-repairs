@@ -45,6 +45,7 @@ namespace GoodEnoughRepairs.Tests
         }
 
         private readonly List<GameObject> made = new List<GameObject>();
+        private readonly List<string> tempDirs = new List<string>();
 
         private GameObject Make(string name)
         {
@@ -65,6 +66,125 @@ namespace GoodEnoughRepairs.Tests
             {
                 AssetDatabase.DeleteAsset(LinkTestPrefab);
             }
+            for (int i = 0; i < tempDirs.Count; i++)
+            {
+                if (Directory.Exists(tempDirs[i])) Directory.Delete(tempDirs[i], true);
+            }
+            tempDirs.Clear();
+        }
+
+        // ---- build order of specs
+
+        private string MakeTempDir()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "ger_order_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            tempDirs.Add(dir);
+            return dir;
+        }
+
+        // Writes a minimal spec file: it makes prefabName and links to each prefab in links.
+        private static string WriteSpec(string dir, string fileName, string prefabName, params string[] links)
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            sb.Append("{\"prefabPath\":\"Assets/__Order/").Append(prefabName).Append(".prefab\",");
+            sb.Append("\"root\":{\"name\":\"").Append(prefabName).Append("\"},\"links\":[");
+            for (int i = 0; i < links.Length; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append("{\"owner\":\"").Append(prefabName).Append("\",\"component\":\"Transform\",");
+                sb.Append("\"field\":\"f\",\"index\":-1,\"targetPrefab\":\"Assets/__Order/")
+                    .Append(links[i]).Append(".prefab\",\"targetType\":\"GameObject\"}");
+            }
+            sb.Append("]}");
+            string path = Path.Combine(dir, fileName).Replace('\\', '/');
+            File.WriteAllText(path, sb.ToString());
+            return path;
+        }
+
+        [Test]
+        public void OrderSpecFiles_LinkedMakerComesFirst_EvenWhenItSortsLater()
+        {
+            string dir = MakeTempDir();
+            string a = WriteSpec(dir, "a.spec.json", "Needs", "Maker");
+            string b = WriteSpec(dir, "b.spec.json", "Maker");
+
+            string[] order = PrefabSpecBuilder.OrderSpecFiles(new[] { a, b });
+
+            Assert.AreEqual(new[] { b, a }, order);
+        }
+
+        [Test]
+        public void OrderSpecFiles_NoLinks_KeepsPathOrder()
+        {
+            string dir = MakeTempDir();
+            string c = WriteSpec(dir, "c.spec.json", "C");
+            string a = WriteSpec(dir, "a.spec.json", "A");
+            string b = WriteSpec(dir, "b.spec.json", "B");
+
+            string[] order = PrefabSpecBuilder.OrderSpecFiles(new[] { c, a, b });
+
+            Assert.AreEqual(new[] { a, b, c }, order);
+        }
+
+        [Test]
+        public void OrderSpecFiles_MakerIsPulledOnlyAsFarAsNeeded()
+        {
+            string dir = MakeTempDir();
+            string a = WriteSpec(dir, "a.spec.json", "A", "D");
+            string b = WriteSpec(dir, "b.spec.json", "B");
+            string c = WriteSpec(dir, "c.spec.json", "C");
+            string d = WriteSpec(dir, "d.spec.json", "D");
+
+            string[] order = PrefabSpecBuilder.OrderSpecFiles(new[] { a, b, c, d });
+
+            Assert.AreEqual(new[] { d, a, b, c }, order);
+        }
+
+        [Test]
+        public void OrderSpecFiles_LinkToPrefabNoSpecMakes_IsLeftToTheBuild()
+        {
+            string dir = MakeTempDir();
+            string a = WriteSpec(dir, "a.spec.json", "A", "NobodyMakesThis");
+
+            string[] order = PrefabSpecBuilder.OrderSpecFiles(new[] { a });
+
+            Assert.AreEqual(new[] { a }, order);
+        }
+
+        [Test]
+        public void OrderSpecFiles_LinkLoop_IsRefusedWithTheLoopInTheMessage()
+        {
+            string dir = MakeTempDir();
+            string a = WriteSpec(dir, "a.spec.json", "A", "B");
+            string b = WriteSpec(dir, "b.spec.json", "B", "A");
+
+            InvalidOperationException e = Assert.Throws<InvalidOperationException>(
+                () => PrefabSpecBuilder.OrderSpecFiles(new[] { a, b }));
+
+            StringAssert.Contains("loop", e.Message);
+            StringAssert.Contains(a, e.Message);
+            StringAssert.Contains(b, e.Message);
+            StringAssert.Contains(" -> ", e.Message);
+        }
+
+        [Test]
+        public void OrderSpecFiles_SpecLinkingToItsOwnPrefab_IsALoop()
+        {
+            string dir = MakeTempDir();
+            string a = WriteSpec(dir, "a.spec.json", "A", "A");
+
+            Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.OrderSpecFiles(new[] { a }));
+        }
+
+        [Test]
+        public void OrderSpecFiles_TwoSpecsMakingTheSamePrefab_IsRefused()
+        {
+            string dir = MakeTempDir();
+            string a = WriteSpec(dir, "a.spec.json", "Same");
+            string b = WriteSpec(dir, "b.spec.json", "Same");
+
+            Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.OrderSpecFiles(new[] { a, b }));
         }
 
         // ---- components found by type name

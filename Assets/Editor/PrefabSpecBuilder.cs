@@ -19,6 +19,17 @@
  *                                         The path may be a changed copy of a spec.
  *   PrefabSpecBuilder.Build(specPath)     the same as BuildSpecAt (kept for old callers)
  *
+ * BUILD ORDER (BuildAll)
+ *   Specs are taken in path order. Before a spec is built, the specs that make
+ *   the prefab files its links point at (targetPrefab) are built first. Each
+ *   spec is built once. A spec with no such link keeps its path position. The
+ *   order is found by OrderSpecFiles: a depth-first walk over the specs in path
+ *   order, where every spec first walks the makers of the prefabs it links to.
+ *   A link loop between specs stops the build and the message lists the loop.
+ *   Two specs that make the same prefab stop the build too. A link to a prefab
+ *   that no spec makes is allowed when the file exists, and stops the build
+ *   when the file is missing.
+ *
  * Game data (balance.json and content/ in Assets/GameData) is read as plain
  * files and parsed.
  *
@@ -145,8 +156,9 @@
  *                      ".prefab") to point at instead of an object of this spec.
  *                      The field then holds the prefab asset itself (for a field of
  *                      type GameObject) or a component on the prefab's root.
- *                      A missing prefab file stops the build, so the prefab must be
- *                      built first (specs are built in path order).
+ *                      When another spec makes that prefab, BuildAll builds that
+ *                      spec first (see BUILD ORDER). A missing prefab file stops
+ *                      the build.
  *       targetType     what to point at on the target: "GameObject", "Transform",
  *                      "SpriteRenderer", "TextKeyView", "Button" or the type name
  *                      of any other component (for example "TextMesh" or
@@ -485,17 +497,126 @@ namespace GoodEnoughRepairs.EditorTools
             return new ContentData(lines, briefs, parts, null, ui);
         }
 
-        /// <summary>Builds every *.spec.json under Assets/.</summary>
+        /// <summary>
+        /// Builds every *.spec.json under Assets/. A spec whose links point at a
+        /// prefab made by another spec is built after that spec (see BUILD ORDER in
+        /// the header comment). Other specs keep path order.
+        /// </summary>
         public static void BuildAll()
         {
             AssetDatabase.Refresh();
             string[] files = Directory.GetFiles("Assets", "*" + SpecSuffix, SearchOption.AllDirectories);
             if (files.Length == 0) throw new InvalidOperationException("No " + SpecSuffix + " files found under Assets.");
-            Array.Sort(files, StringComparer.Ordinal);
-            for (int i = 0; i < files.Length; i++)
+            for (int i = 0; i < files.Length; i++) files[i] = files[i].Replace('\\', '/');
+            string[] ordered = OrderSpecFiles(files);
+            for (int i = 0; i < ordered.Length; i++)
             {
-                BuildSpecAt(files[i].Replace('\\', '/'));
+                BuildSpecAt(ordered[i]);
             }
+        }
+
+        private static string NormalizeAssetPath(string path)
+        {
+            return string.IsNullOrEmpty(path) ? "" : path.Replace('\\', '/');
+        }
+
+        /// <summary>
+        /// Gives the order to build the given spec files in. The files are first
+        /// sorted by path (ordinal). Then each spec in turn is visited: the specs
+        /// that make the prefabs its links point at (targetPrefab) are visited
+        /// first, then the spec itself, and each spec is added once. A spec with no
+        /// link to another spec's prefab keeps its path position. Throws
+        /// InvalidOperationException on a link loop (the message lists it, for
+        /// example "a.spec.json -> b.spec.json -> a.spec.json") and when two specs
+        /// make the same prefab. A link to a prefab no spec makes is not checked
+        /// here: the build stops on it when the file is missing. Reads files only.
+        /// </summary>
+        public static string[] OrderSpecFiles(string[] files)
+        {
+            string[] sorted = (string[])files.Clone();
+            Array.Sort(sorted, StringComparer.Ordinal);
+            int n = sorted.Length;
+
+            PrefabSpec[] specs = new PrefabSpec[n];
+            Dictionary<string, int> makers = new Dictionary<string, int>();
+            for (int i = 0; i < n; i++)
+            {
+                PrefabSpec spec = null;
+                try
+                {
+                    spec = JsonUtility.FromJson<PrefabSpec>(File.ReadAllText(sorted[i]));
+                }
+                catch (Exception)
+                {
+                    // A spec that cannot be read is reported when it is built.
+                    spec = null;
+                }
+                specs[i] = spec;
+                if (spec == null || string.IsNullOrEmpty(spec.prefabPath)) continue;
+                string key = NormalizeAssetPath(spec.prefabPath);
+                int other;
+                if (makers.TryGetValue(key, out other))
+                {
+                    throw Fail(sorted[i], "it makes the same prefab as " + sorted[other] + ": " + key);
+                }
+                makers[key] = i;
+            }
+
+            int[] state = new int[n];
+            List<int> order = new List<int>();
+            List<int> stack = new List<int>();
+            for (int i = 0; i < n; i++)
+            {
+                VisitSpec(i, sorted, specs, makers, state, stack, order);
+            }
+
+            string[] result = new string[order.Count];
+            for (int i = 0; i < result.Length; i++) result[i] = sorted[order[i]];
+            return result;
+        }
+
+        // state: 0 not seen, 1 being visited, 2 done.
+        private static void VisitSpec(int i, string[] files, PrefabSpec[] specs, Dictionary<string, int> makers,
+            int[] state, List<int> stack, List<int> order)
+        {
+            if (state[i] == 2) return;
+            state[i] = 1;
+            stack.Add(i);
+
+            PrefabSpec spec = specs[i];
+            if (spec != null && spec.links != null)
+            {
+                for (int k = 0; k < spec.links.Length; k++)
+                {
+                    SpecLink link = spec.links[k];
+                    if (link == null || string.IsNullOrEmpty(link.targetPrefab)) continue;
+                    int maker;
+                    if (!makers.TryGetValue(NormalizeAssetPath(link.targetPrefab), out maker)) continue;
+                    if (state[maker] == 1)
+                    {
+                        throw Fail(files[i], "specs link to each other in a loop: " + LoopText(stack, maker, files));
+                    }
+                    VisitSpec(maker, files, specs, makers, state, stack, order);
+                }
+            }
+
+            stack.RemoveAt(stack.Count - 1);
+            state[i] = 2;
+            order.Add(i);
+        }
+
+        // The loop from the first spec in it back to itself, for the message.
+        private static string LoopText(List<int> stack, int loopStart, string[] files)
+        {
+            int from = stack.IndexOf(loopStart);
+            if (from < 0) from = 0;
+            StringBuilder sb = new StringBuilder();
+            for (int j = from; j < stack.Count; j++)
+            {
+                sb.Append(files[stack[j]]).Append(" -> ");
+            }
+            sb.Append(files[loopStart]);
+            return sb.ToString();
         }
 
         /// <summary>Builds one spec file. Same as BuildSpecAt.</summary>
