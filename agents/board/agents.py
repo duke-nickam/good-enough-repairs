@@ -163,7 +163,10 @@ Files: <the files you will write; if the task cannot be done without a file the 
 and say why in one line, e.g. "also StationView.cs: it creates the shared inventory". Name an existing file by its
 exact path, only after you have read it; write "(new)" after a file that does not exist yet. Never guess a name.
 Name any Unity component or API you add, and confirm it is not legacy (technical design, Technology choices)>
-Questions: <numbered, only about the game, or "none">
+Questions: <numbered, only about the game, or "none". Also list here anything misleading you found (see below)>
+Misleading information is a problem whoever wrote it, the designer and the card included: a name that says
+something the thing does not do, or a statement that contradicts the code, the GDD or docs/crew/. Never build on it
+silently: name it and propose the fix.
 Keep it short: half a page at most."""
 
 NOTE_REVIEW_FORMAT = """Reply with one JSON object only, no other text:
@@ -180,6 +183,10 @@ an exact path the note says it read, one it marks "(new)", or the path the repo'
 type the note asks for (for example the file that defines an interface it names); a guessed name is a reason to
 revise. Never send a "where is this file" question to the designer: answer it from the file list.
 revise: the note is wrong or out of scope; the Programmer writes it again with your issues.
+Misleading information is a problem whoever wrote it, the designer and the card included: a name that says
+something the thing does not do, or a statement that contradicts the code, the GDD or docs/crew/. Never build on it
+silently: name it and propose the fix. In the note, the card or the code it builds on: revise when the fix is
+clear, ask when the designer must decide.
 ask: a question only the designer can decide is still open. Never send the designer a question the GDD,
 docs/crew/ or the task already answers, and never a question about code. A note that plans a change needing the
 designer first (technical design, "Changes that need the designer first": a package, project settings, licensed
@@ -198,7 +205,11 @@ repeat: true when you reject for the same main problem as the last rejection in 
 outside: true when the main problem can only be fixed in files outside this task's Files (another agent's code, a
 tool, a view script): the agent cannot fix it, so the Director plans the missing piece instead of a new attempt.
 Reject only for real problems: a broken acceptance criterion, a GDD contradiction, a failed check, wrong format,
-or a new use of a legacy or deprecated Unity API (technical design, Technology choices).
+a new use of a legacy or deprecated Unity API (technical design, Technology choices), or a new misleading name or
+comment. Misleading information is a problem whoever wrote it, the designer and the card included: a name that says
+something the thing does not do, or a statement that contradicts the code, the GDD or docs/crew/. Never build on it
+silently: name it and propose the fix. Misleading things already in the code, or on the card, are issues on an
+approval, not a reason to reject.
 Taste alone is not a reason to reject; mention it as an issue on an approval. At most 6 issues.
 The check results above come from the runner, which ran the checks on exactly the files shown: take them as given.
 Never reject because the agent did not run or report a check itself."""
