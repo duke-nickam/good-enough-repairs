@@ -1,0 +1,60 @@
+{
+  "prefabPath": "Assets/Prefabs/UX/RunEnd.prefab",
+  "sprites": [
+    { "key": "box", "path": "Assets/Prefabs/UX/ShipInBayArt/PlaceholderBox.png",
+      "pivotX": 0.5, "pivotY": 0.5, "pixelsPerUnit": 4 }
+  ],
+  "root": { "name": "RunEnd", "components": [ "RunEndView" ] },
+  "objects": [
+    { "name": "PanelRoot", "hidden": true },
+    { "name": "Backdrop", "parent": "PanelRoot", "sprite": "box", "color": "#000000A0",
+      "sortingOrder": 100, "scaleX": 40, "scaleY": 24 },
+    { "name": "BlockerCanvas", "parent": "PanelRoot", "sortingOrder": 100, "components": [ "Canvas" ] },
+    { "name": "BlockerImage", "parent": "BlockerCanvas", "scaleX": 40, "scaleY": 24,
+      "components": [ "Image" ] },
+    { "name": "Panel", "parent": "PanelRoot", "sprite": "box", "color": "#1E2026FF",
+      "sortingOrder": 101, "scaleX": 14, "scaleY": 7 },
+    { "name": "TextArea", "parent": "PanelRoot", "sprite": "box", "color": "#2C303AFF",
+      "sortingOrder": 102, "posX": 0, "posY": 0.2, "scaleX": 13.4, "scaleY": 4.2 },
+
+    { "name": "TitleText", "parent": "PanelRoot", "textKey": "run_end_title_win", "sortingOrder": 104,
+      "posX": 0, "posY": 2.75, "textSize": 0.5, "textAlign": "center" },
+    { "name": "CreditsText", "parent": "PanelRoot", "textKey": "run_end_credits_earned", "sortingOrder": 104,
+      "posX": 0, "posY": 1.5, "textSize": 0.34, "textAlign": "center" },
+    { "name": "ShipsText", "parent": "PanelRoot", "textKey": "run_end_ships_repaired", "sortingOrder": 104,
+      "posX": 0, "posY": 0.7, "textSize": 0.34, "textAlign": "center" },
+    { "name": "LineText", "parent": "PanelRoot", "textKey": "run_end_line", "sortingOrder": 104,
+      "textColor": "#D9822B", "posX": 0, "posY": -0.8, "textSize": 0.24, "textAlign": "center" },
+
+    { "name": "ButtonCanvas", "parent": "PanelRoot", "sortingOrder": 103, "components": [ "Canvas" ] },
+    { "name": "PlayAgainButton", "parent": "ButtonCanvas", "sprite": "box", "color": "passes",
+      "sortingOrder": 105, "posX": 0, "posY": -2.5, "scaleX": 3, "scaleY": 0.8,
+      "components": [ "Button" ] },
+    { "name": "PlayAgainText", "parent": "PlayAgainButton", "textKey": "run_end_play_again", "sortingOrder": 106,
+      "textColor": "#101216", "posX": 0, "posY": 0, "scaleX": 0.3333, "scaleY": 1.25,
+      "textSize": 0.3, "textAlign": "center" }
+  ],
+  "links": [
+    { "owner": "RunEnd", "component": "RunEndView", "field": "panelRoot", "index": -1,
+      "target": "PanelRoot", "targetType": "GameObject" },
+    { "owner": "RunEnd", "component": "RunEndView", "field": "clickBlocker", "index": -1,
+      "target": "BlockerImage", "targetType": "GameObject" },
+    { "owner": "RunEnd", "component": "RunEndView", "field": "titleText", "index": -1,
+      "target": "TitleText", "targetType": "TextKeyView" },
+    { "owner": "RunEnd", "component": "RunEndView", "field": "creditsText", "index": -1,
+      "target": "CreditsText", "targetType": "TextKeyView" },
+    { "owner": "RunEnd", "component": "RunEndView", "field": "shipsText", "index": -1,
+      "target": "ShipsText", "targetType": "TextKeyView" },
+    { "owner": "RunEnd", "component": "RunEndView", "field": "lineText", "index": -1,
+      "target": "LineText", "targetType": "TextKeyView" },
+    { "owner": "RunEnd", "component": "RunEndView", "field": "playAgainButton", "index": -1,
+      "target": "PlayAgainButton", "targetType": "Button" }
+  ],
+  "scene": {
+    "path": "Assets/Scenes/Main.unity",
+    "station_component": "StationView",
+    "stationField": "runEndView",
+    "worldX": 0, "worldY": -0.6, "worldScale": 1.2,
+    "screenshot": "run_end.png"
+  }
+}
