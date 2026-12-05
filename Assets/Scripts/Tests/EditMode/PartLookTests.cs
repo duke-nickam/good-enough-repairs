@@ -16,6 +16,23 @@ namespace GoodEnoughRepairs.Tests
     {
         private const float BarFullWidth = 3f;
 
+        // A host that is not a Unity object.
+        private sealed class PlainHost : IPartHost
+        {
+            public Transform PartAnchor(int slot)
+            {
+                return null;
+            }
+
+            public void Attach(int slot, PartView part)
+            {
+            }
+
+            public void Detach(PartView part)
+            {
+            }
+        }
+
         private BalanceData balance;
         private ContentData content;
         private Run run;
@@ -305,9 +322,15 @@ namespace GoodEnoughRepairs.Tests
         }
 
         [Test]
-        public void IsAlive_NullIsNotAlive_AndPlainObjectIs()
+        public void IsAlive_NullIsNotAlive()
         {
             Assert.IsFalse(PartView.IsAlive(null));
+        }
+
+        [Test]
+        public void IsAlive_HostThatIsNotAUnityObjectIsAlive()
+        {
+            Assert.IsTrue(PartView.IsAlive(new PlainHost()));
         }
     }
 }
