@@ -9,7 +9,7 @@
   "root": { "name": "Part", "components": [ "PartView" ] },
   "objects": [
     { "name": "Back", "sprite": "box", "color": "#59606C", "sortingOrder": 0,
-      "posX": 0, "posY": 0, "scaleX": 2.5, "scaleY": 0.36 },
+      "posX": 0, "posY": 0, "scaleX": 2.6, "scaleY": 0.42 },
     { "name": "BarTrack", "sprite": "barLeft", "color": "track", "sortingOrder": 1,
       "posX": -1.15, "posY": -0.1, "scaleX": 2.3, "scaleY": 0.12 },
     { "name": "BarFill", "sprite": "barLeft", "sortingOrder": 2,
