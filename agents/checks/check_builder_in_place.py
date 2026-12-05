@@ -3,19 +3,22 @@
 
 Usage: python agents/checks/check_builder_in_place.py <spec path>
 
-The spec must be Assets/Prefabs/UX/ship_in_bay.spec.json. The script runs
-GoodEnoughRepairs.EditorTools.BuilderInPlaceCheck.Run. Unity builds a copy of the spec
-(kept outside the project, with its own temp prefab), changes one property, then
-removes one object and adds one, and compares object identity and property values
-before and after. The script prints the RULE lines and the RESULT line from Unity's
-log, one "MADE: <path>" line for each file Unity made that is still in the repo, and
-checks that nothing temporary is left and the real spec is unchanged.
+The spec can be any existing *.spec.json under Assets/Prefabs/UX, for example
+Assets/Prefabs/UX/ship_in_bay.spec.json. The script runs
+GoodEnoughRepairs.EditorTools.BuilderInPlaceCheck.Run and gives it the spec path
+(as -builderCheckSpec <path>). Unity builds a copy of the spec (kept outside the
+project, with its own temp prefab), changes one property, then removes one object
+and adds one, and compares object identity and property values before and after.
+The script prints the RULE lines and the RESULT line from Unity's log, one
+"MADE: <path>" line for each file Unity made that is still in the repo, and checks
+that nothing temporary is left and the real spec is unchanged.
 
 Unity's executable path comes only from the UNITY_PATH environment variable.
 The log is written to a temp folder outside the project.
 
 Exit 0 when every RULE line says PASS and RESULT: PASS is present.
-Exit 1 on any FAIL, a missing RESULT or rule, a Unity crash or a start error.
+Exit 1 on any FAIL, a missing RESULT or rule, a Unity crash or a start error,
+and when the spec path is missing or is not a *.spec.json under Assets/Prefabs/UX.
 """
 
 import os
@@ -27,7 +30,9 @@ from unity_common import (ascii_text, fail, find_project, find_unity, read_log,
                           report_compile_errors, run_unity)
 
 METHOD = "GoodEnoughRepairs.EditorTools.BuilderInPlaceCheck.Run"
-TOOL_SPEC_PATH = "Assets/Prefabs/UX/ship_in_bay.spec.json"
+SPEC_FOLDER = "Assets/Prefabs/UX/"
+SPEC_SUFFIX = ".spec.json"
+SPEC_ARG = "-builderCheckSpec"
 TEMP_ASSET_FOLDER = "Assets/GerBuilderCheckTemp"
 RULE_LINE = re.compile(r"^RULE .*\s(PASS|FAIL)\s*$")
 RESULT_LINE = re.compile(r"^RESULT: (PASS|FAIL)\s*$")
@@ -66,8 +71,10 @@ def main(argv):
         return fail("no Unity project above the spec: " + spec)
 
     rel = os.path.relpath(spec, project).replace(os.sep, "/")
-    if os.path.normcase(rel) != os.path.normcase(TOOL_SPEC_PATH):
-        return fail("the Unity tool uses only %s, but got %s" % (TOOL_SPEC_PATH, rel))
+    if (not os.path.normcase(rel).startswith(os.path.normcase(SPEC_FOLDER))
+            or not rel.lower().endswith(SPEC_SUFFIX)):
+        return fail("the spec must be a *%s file under %s, but got %s"
+                    % (SPEC_SUFFIX, SPEC_FOLDER, rel))
 
     unity, error = find_unity()
     if error:
@@ -78,7 +85,8 @@ def main(argv):
     out_dir = tempfile.mkdtemp(prefix="ger_inplace_log_")
     log_path = os.path.join(out_dir, "builder-in-place-log.txt")
 
-    exit_code, error = run_unity(unity, ["-quit"], project, ["-executeMethod", METHOD], log_path)
+    exit_code, error = run_unity(unity, ["-quit"], project,
+                                 ["-executeMethod", METHOD, SPEC_ARG, rel], log_path)
     if error:
         return fail(error)
 
