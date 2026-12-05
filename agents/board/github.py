@@ -41,7 +41,25 @@ class GhError(RuntimeError):
 # Errors where the request never reached GitHub (no connection made), so trying again cannot repeat an action.
 CONNECT_ERRORS = ("TLS handshake timeout", "dial tcp", "connectex", "no such host", "could not resolve host",
                   "error connecting to")
+# GitHub's own passing server errors. Tried again only for calls that change nothing or set a value (safe to repeat).
+SERVER_ERRORS = ("Something went wrong while executing your query", "HTTP 502", "HTTP 503", "HTTP 504")
+REPEATABLE = {("issue", "view"), ("issue", "list"), ("pr", "view"), ("pr", "list"), ("project", "item-list"),
+              ("project", "field-list"), ("project", "item-edit")}
 RETRY_WAITS = (5, 15, 30, 60, 120, 240)  # seconds between tries, about 8 minutes in all
+
+
+def repeatable(args, stdin):
+    """True when running the call twice does no harm: a read, a value set, or a GraphQL query (not a mutation)."""
+    if tuple(args[:2]) in REPEATABLE:
+        return True
+    return tuple(args[:2]) == ("api", "graphql") and "mutation" not in (stdin or "")
+
+
+def retryable(err, args, stdin):
+    low = err.lower()
+    if any(e.lower() in low for e in CONNECT_ERRORS):
+        return True
+    return repeatable(args, stdin) and any(e.lower() in low for e in SERVER_ERRORS)
 
 
 def gh(*args, stdin=None):
@@ -53,9 +71,9 @@ def gh(*args, stdin=None):
         if res.returncode == 0:
             return res.stdout.strip()
         err = (res.stderr or res.stdout).strip()
-        if wait is None or not any(e.lower() in err.lower() for e in CONNECT_ERRORS):
+        if wait is None or not retryable(err, args, stdin):
             raise GhError(f"gh {' '.join(args[:3])} failed: {err[:600]}")
-        print(f"  (GitHub not reachable, trying again in {wait} s: {err[:120]})", flush=True)
+        print(f"  (GitHub call failed, trying again in {wait} s: {err[:120]})", flush=True)
         time.sleep(wait)
 
 
