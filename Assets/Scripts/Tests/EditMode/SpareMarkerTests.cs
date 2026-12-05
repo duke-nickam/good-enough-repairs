@@ -10,6 +10,12 @@ namespace GoodEnoughRepairs.Tests
         private const float Tolerance = 0.001f;
         private const int TextureSide = 4;
 
+        // Sorting orders from ship_in_bay.spec.json and inventory_panel.spec.json:
+        // slot area 1, bar fill 3, labels 6 (ship view labels go up to 7).
+        private const int SlotAreaOrder = 1;
+        private const int BarFillOrder = 3;
+        private const int LabelOrder = 6;
+
         private GameObject root;
         private readonly List<Object> made = new List<Object>();
 
@@ -85,8 +91,17 @@ namespace GoodEnoughRepairs.Tests
             Assert.AreEqual(s.size.y, m.size.y, Tolerance, "height");
             Assert.AreEqual(s.center.x, m.center.x, Tolerance, "center x");
             Assert.AreEqual(s.center.y, m.center.y, Tolerance, "center y");
-            // Behind or level with the slot, so the slot's label stays on top.
-            Assert.LessOrEqual(marker.sortingOrder, slot.sortingOrder, "sorting order");
+            AssertOrder(marker, slot);
+        }
+
+        // The marker draws above the slot area and below the bar fill and the label.
+        private static void AssertOrder(SpriteRenderer marker, SpriteRenderer slot)
+        {
+            Assert.AreEqual(slot.sortingLayerID, marker.sortingLayerID, "sorting layer");
+            Assert.Greater(marker.sortingOrder, slot.sortingOrder, "above the slot area");
+            Assert.AreEqual(slot.sortingOrder + 1, marker.sortingOrder, "just above the slot area");
+            Assert.Less(marker.sortingOrder, BarFillOrder, "below the bar fill");
+            Assert.Less(marker.sortingOrder, LabelOrder, "below the label");
         }
 
         [Test]
@@ -135,14 +150,14 @@ namespace GoodEnoughRepairs.Tests
                 area.sprite = NewSprite();
                 area.transform.position = new Vector3(i * 3f, i * 2f, 0f);
                 area.transform.localScale = new Vector3(2f, 1f, 1f);
-                area.sortingOrder = 5;
+                area.sortingOrder = SlotAreaOrder;
                 view.slotAreas[i] = area;
             }
             for (int i = 0; i < view.spareMarkers.Length; i++)
             {
                 view.spareMarkers[i].sprite = NewSprite();
                 view.spareMarkers[i].transform.localScale = new Vector3(4f, 4f, 1f);
-                view.spareMarkers[i].sortingOrder = 50;
+                view.spareMarkers[i].sortingOrder = 0;
             }
 
             int engine = System.Array.IndexOf(PartTypes.All, PartType.Engine);
@@ -154,6 +169,26 @@ namespace GoodEnoughRepairs.Tests
             Assert.IsFalse(view.spareMarkers[engine].enabled);
             Assert.IsTrue(view.spareMarkers[thruster].enabled);
             AssertFrameMatches(view.spareMarkers[thruster], view.slotAreas[thruster]);
+        }
+
+        [Test]
+        public void ShipView_MarkerOrderIsAboveSlotAreaAndBelowFillAndLabel()
+        {
+            ShipView view = NewShipView();
+            view.slotAreas = new SpriteRenderer[GameRules.PartSlotsPerShip];
+            for (int i = 0; i < view.slotAreas.Length; i++)
+            {
+                SpriteRenderer area = NewRenderer("Slot" + i, true);
+                area.sprite = NewSprite();
+                area.sortingOrder = SlotAreaOrder;
+                view.slotAreas[i] = area;
+                view.spareMarkers[i].sprite = NewSprite();
+                view.spareMarkers[i].sortingOrder = 0;
+            }
+
+            view.MarkSpare(PartType.HullPlate);
+            int hull = System.Array.IndexOf(PartTypes.All, PartType.HullPlate);
+            AssertOrder(view.spareMarkers[hull], view.slotAreas[hull]);
         }
 
         [Test]
@@ -213,11 +248,11 @@ namespace GoodEnoughRepairs.Tests
                 area.sprite = NewSprite();
                 area.transform.position = new Vector3(i * 2f, -i, 0f);
                 area.transform.localScale = new Vector3(1.5f, 0.5f, 1f);
-                area.sortingOrder = 5;
+                area.sortingOrder = SlotAreaOrder;
                 view.slots[i].area = area;
                 view.slots[i].spareMarker.sprite = NewSprite();
                 view.slots[i].spareMarker.transform.localScale = new Vector3(3f, 3f, 1f);
-                view.slots[i].spareMarker.sortingOrder = 50;
+                view.slots[i].spareMarker.sortingOrder = -1;
             }
 
             view.MarkSpare(4);

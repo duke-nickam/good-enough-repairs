@@ -46,12 +46,17 @@ namespace GoodEnoughRepairs
     /// Fits the spare-part marker frame to one part slot. The frame is scaled and
     /// moved so its bounds equal the bounds of the slot sprite, so it frames
     /// exactly that slot and nothing wider. It takes the slot's sorting layer and
-    /// order, so it is never drawn above the slot's label. The frame size is
-    /// therefore set by the slot sprite, not by a number in the spec: the marker
-    /// sprite only gives the look of the frame.
+    /// draws just above the slot area (area order plus one), so an opaque slot
+    /// area does not cover it, while the slot's bar fill and labels (higher
+    /// orders in the specs) stay on top of it. The frame size is therefore set by
+    /// the slot sprite, not by a number in the spec: the marker sprite only gives
+    /// the look of the frame.
     /// </summary>
     public static class MarkerFrame
     {
+        /// <summary>How far above the slot area the marker is drawn.</summary>
+        public const int OrderAboveSlot = 1;
+
         /// <summary>Fits the marker to the slot. Does nothing when either has no sprite.</summary>
         public static void Fit(SpriteRenderer marker, SpriteRenderer slot)
         {
@@ -73,7 +78,7 @@ namespace GoodEnoughRepairs
             marker.transform.position += shift;
 
             marker.sortingLayerID = slot.sortingLayerID;
-            marker.sortingOrder = slot.sortingOrder;
+            marker.sortingOrder = slot.sortingOrder + OrderAboveSlot;
         }
     }
 
@@ -182,7 +187,8 @@ namespace GoodEnoughRepairs
     /// spareMarkers are five optional marker sprites, same order. All start
     /// hidden. The HintView turns one on with MarkSpare to point at the marked
     /// part. The marker is fitted to the bounds of its slot area (MarkerFrame),
-    /// so it frames exactly one slot and is not drawn above the slot's label.
+    /// so it frames exactly one slot. It draws just above the slot area and
+    /// below the bar fill and the labels.
     /// </summary>
     // Order -100 runs after InventoryView (-110): the drag-before-click rule needs it.
     [DefaultExecutionOrder(-100)]
