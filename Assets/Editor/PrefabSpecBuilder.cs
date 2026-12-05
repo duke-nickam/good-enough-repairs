@@ -73,9 +73,9 @@
  *     or a name that is not a component, stops the build.
  *   - Project components (types in the project's namespace) that are on an object
  *     but not listed in its "components" are removed. A TextKeyView is kept when
- *     the object has a "textKey". SpriteRenderer, text (TextMesh) and anything
- *     outside the project's namespace are not touched by this rule, except that a
- *     SpriteRenderer is removed when there is no "sprite" and it is not listed.
+ *     the object has a "textKey". SpriteRenderer, text (TextMesh, TextMeshPro) and
+ *     anything outside the project's namespace are not touched by this rule, except
+ *     that a SpriteRenderer is removed when there is no "sprite" and it is not listed.
  *   - Three names are built through UiParts: "Canvas" (a world-space canvas with a
  *     raycaster at the object's sortingOrder), "Image" (a see-through image that
  *     blocks clicks, size 1 unit times the object's scale, under a "Canvas") and
@@ -117,7 +117,18 @@
  *       textKey        key in ui_text.json. Makes the object a text element: a
  *                      TextMesh with a built-in font and a TextKeyView that
  *                      fills it from the key. Keep the scale at 1 (use textSize).
+ *       textMeshPro    true makes the object a TextMeshPro text (the MeshRenderer
+ *                      component, not the Canvas one) with the project's default
+ *                      TMP font (TMP Settings, from the TMP Essential Resources)
+ *                      and word wrap on. It needs textWidth and textHeight. It
+ *                      takes no textKey and gets no TextKeyView: a view script
+ *                      writes its text from code. A TextMesh or TextKeyView on
+ *                      the object is removed.
+ *       textWidth, textHeight   size of the TextMeshPro box in prefab units
+ *                      (more than 0, only with textMeshPro). Long text wraps
+ *                      inside the width.
  *       textSize       text height in prefab units; 0 or left out means 0.3
+ *                      (TextMesh and TextMeshPro)
  *       textColor      color of the text (same rules as "color")
  *       textAlign      "left", "center" or "right". Empty means "center".
  *   links[]       sets a reference field on a component to another object:
@@ -131,7 +142,8 @@
  *       target         name of the object to point at
  *       targetType     what to point at on the target: "GameObject", "Transform",
  *                      "SpriteRenderer", "TextKeyView", "Button" or the type name
- *                      of any other component
+ *                      of any other component (for example "TextMesh" or
+ *                      "TextMeshPro")
  *   scene         optional. Leave it out to only build the prefab.
  *       path           scene file. It must exist.
  *       station_component  type name of the station component: the component in
@@ -269,6 +281,9 @@ namespace GoodEnoughRepairs.EditorTools
         public float scaleZ;
         public string[] components;
         public string textKey;
+        public bool textMeshPro;
+        public float textWidth;
+        public float textHeight;
         public float textSize;
         public string textColor;
         public string textAlign;
@@ -386,6 +401,10 @@ namespace GoodEnoughRepairs.EditorTools
         // TextMesh: line height in world units is about fontSize * characterSize * 0.1.
         private const int TextFontSize = 64;
         private const float TextSizeDivisor = 6.4f;
+
+        // TextMeshPro (3D): the font scale has a factor 0.1, so the text height in
+        // world units is about fontSize * 0.1.
+        private const float TmpFontSizePerUnit = 10f;
 
         private static readonly Dictionary<string, Type> typeCache = new Dictionary<string, Type>();
 
@@ -1153,6 +1172,8 @@ namespace GoodEnoughRepairs.EditorTools
             go.transform.localPosition = new Vector3(o.posX, o.posY, o.posZ);
             go.transform.localScale = new Vector3(OneIfZero(o.scaleX), OneIfZero(o.scaleY), OneIfZero(o.scaleZ));
             ApplyContent(go, o, sprites, specPath);
+            // A TextMeshPro text swaps the Transform for a RectTransform: set it again.
+            ApplyTransform(go.transform, o);
             return go;
         }
 
@@ -1225,11 +1246,94 @@ namespace GoodEnoughRepairs.EditorTools
             if (sr.sortingOrder != o.sortingOrder) sr.sortingOrder = o.sortingOrder;
         }
 
+        /// <summary>
+        /// Builds the text part of one object the way the builder does (a TextMesh
+        /// text element, a TextMeshPro text, or no text). Public for tests.
+        /// </summary>
+        public static void BuildTextElement(GameObject go, SpecObject o, string specPath)
+        {
+            ApplyText(go, o, specPath);
+        }
+
+        // A TextMeshPro text (MeshRenderer component): the project's default TMP
+        // font, a box of textWidth x textHeight, word wrap on. It has no
+        // TextKeyView: a view script writes its text. Sets only what differs.
+        private static void ApplyTmpText(GameObject go, SpecObject o, string specPath)
+        {
+            if (!string.IsNullOrEmpty(o.textKey))
+            {
+                throw Fail(specPath, o.name + ": a textMeshPro text takes no textKey (a view writes its text)");
+            }
+            if (o.textWidth <= 0f || o.textHeight <= 0f)
+            {
+                throw Fail(specPath, o.name + ": textWidth and textHeight must be more than 0 with textMeshPro");
+            }
+            if (o.textSize < 0f) throw Fail(specPath, o.name + ": textSize must not be negative");
+
+            TMPro.TMP_FontAsset font = TMPro.TMP_Settings.defaultFontAsset;
+            if (font == null)
+            {
+                throw Fail(specPath, o.name + ": the TMP default font could not be loaded (TMP Essential Resources)");
+            }
+
+            TMPro.TextAlignmentOptions alignment;
+            switch (string.IsNullOrEmpty(o.textAlign) ? "center" : o.textAlign)
+            {
+                case "left":
+                    alignment = TMPro.TextAlignmentOptions.MidlineLeft;
+                    break;
+                case "center":
+                    alignment = TMPro.TextAlignmentOptions.Midline;
+                    break;
+                case "right":
+                    alignment = TMPro.TextAlignmentOptions.MidlineRight;
+                    break;
+                default:
+                    throw Fail(specPath, o.name + ": textAlign must be left, center or right");
+            }
+            Color color = ParseColor(o.textColor, specPath, o.name);
+
+            // Leave no TextMesh text parts on this object.
+            DestroyIfPresent<TextKeyView>(go);
+            DestroyIfPresent<TextMesh>(go);
+
+            TMPro.TextMeshPro tmp = go.GetComponent<TMPro.TextMeshPro>();
+            if (tmp == null) tmp = go.AddComponent<TMPro.TextMeshPro>();
+
+            if (tmp.font != font) tmp.font = font;
+            float fontSize = (o.textSize > 0f ? o.textSize : DefaultTextSize) * TmpFontSizePerUnit;
+            if (!Mathf.Approximately(tmp.fontSize, fontSize)) tmp.fontSize = fontSize;
+            if (tmp.alignment != alignment) tmp.alignment = alignment;
+            if (tmp.textWrappingMode != TMPro.TextWrappingModes.Normal)
+            {
+                tmp.textWrappingMode = TMPro.TextWrappingModes.Normal;
+            }
+            if (tmp.color != color) tmp.color = color;
+
+            RectTransform rect = tmp.rectTransform;
+            Vector2 size = new Vector2(o.textWidth, o.textHeight);
+            if (rect.sizeDelta != size) rect.sizeDelta = size;
+            Vector2 middle = new Vector2(0.5f, 0.5f);
+            if (rect.pivot != middle) rect.pivot = middle;
+
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            if (mr != null && mr.sortingOrder != o.sortingOrder) mr.sortingOrder = o.sortingOrder;
+        }
+
         // A text element: a TextMesh with a built-in font, and a TextKeyView that
         // fills it from the text key. Sets only what differs. With no textKey, the
-        // text parts are removed.
+        // text parts are removed. With textMeshPro, a TextMeshPro text is built.
         private static void ApplyText(GameObject go, SpecObject o, string specPath)
         {
+            if (o.textMeshPro)
+            {
+                ApplyTmpText(go, o, specPath);
+                return;
+            }
+
+            // Not a TextMeshPro text: remove one that was there (before its renderer).
+            DestroyIfPresent<TMPro.TextMeshPro>(go);
+
             if (string.IsNullOrEmpty(o.textKey))
             {
                 if (!Listed(o, "TextKeyView")) DestroyIfPresent<TextKeyView>(go);

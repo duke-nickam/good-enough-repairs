@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using TMPro;
 using UnityEngine;
 
 namespace GoodEnoughRepairs
@@ -7,13 +8,13 @@ namespace GoodEnoughRepairs
     {
         private GameObject go;
         private HintView view;
-        private TextMesh text;
+        private TextMeshPro text;
 
         [SetUp]
         public void SetUp()
         {
             go = new GameObject("HintViewTest");
-            text = go.AddComponent<TextMesh>();
+            text = go.AddComponent<TextMeshPro>();
             view = go.AddComponent<HintView>();
             view.lineText = text;
         }
@@ -25,7 +26,7 @@ namespace GoodEnoughRepairs
         }
 
         [Test]
-        public void ShowLine_AppearsInTextMesh()
+        public void ShowLine_AppearsInTextMeshPro()
         {
             view.ShowLine("Try the spare engine.");
             Assert.AreEqual("Try the spare engine.", text.text);
@@ -49,16 +50,33 @@ namespace GoodEnoughRepairs
         }
 
         [Test]
-        public void ShowLine_WithTextKeyView_SwitchesItOffAndKeepsTheLine()
+        public void LongestLine_PicksTheLongestFallbackHint()
         {
-            TextKeyView keyView = go.AddComponent<TextKeyView>();
-            keyView.textKey = "placeholder";
-            keyView.textMesh = text;
+            MechanicLinesFile file = new MechanicLinesFile();
+            file.moments = new MomentLines();
+            file.moments.fallback_hint = new[] { "Short.", "A much longer fallback line here.", "Medium line." };
+            ContentData content = new ContentData(file, null, null);
+            Assert.AreEqual("A much longer fallback line here.", content.LongestLine(MomentKeys.FallbackHint));
+            Assert.AreEqual("", content.LongestLine("no_such_moment"));
+            Assert.AreEqual("", ContentData.Empty().LongestLine(MomentKeys.FallbackHint));
+        }
 
-            view.ShowLine("Use the spare thruster.");
+        [Test]
+        public void ShowSample_ShowsTheLongestFallbackHint()
+        {
+            BalanceData balance = EditorTools.PrefabSpecBuilder.LoadBalance();
+            if (balance == null) Assert.Inconclusive("balance.json could not be loaded");
 
-            Assert.IsFalse(keyView.enabled);
-            Assert.AreEqual("Use the spare thruster.", text.text);
+            MechanicLinesFile file = new MechanicLinesFile();
+            file.moments = new MomentLines();
+            file.moments.fallback_hint = new[] { "Short.", "The longest fallback hint of them all.", "Mid line." };
+            ContentData content = new ContentData(file, null, null);
+            Run run = RunFactory.Create(balance, content, 1);
+
+            view.ShowSample(run, balance, true, "release", null);
+
+            Assert.AreEqual("The longest fallback hint of them all.", text.text);
+            Assert.IsTrue(go.activeSelf);
         }
     }
 }

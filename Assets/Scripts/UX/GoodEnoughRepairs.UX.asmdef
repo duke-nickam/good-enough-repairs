@@ -5,7 +5,8 @@
         "GoodEnoughRepairs.Logic",
         "GoodEnoughRepairs.Data",
         "UnityEngine.UI",
-        "Unity.InputSystem"
+        "Unity.InputSystem",
+        "Unity.TextMeshPro"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

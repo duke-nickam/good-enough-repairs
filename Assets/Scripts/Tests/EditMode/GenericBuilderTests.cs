@@ -123,6 +123,96 @@ namespace GoodEnoughRepairs.Tests
             Assert.IsNull(go.GetComponent<CreditsView>());
         }
 
+        // ---- TextMeshPro text from a spec
+
+        [Test]
+        public void TmpText_BuildsTextMeshProWithWrapAndProjectFont()
+        {
+            GameObject go = Make("Line");
+            SpecObject o = new SpecObject();
+            o.name = "Line";
+            o.textMeshPro = true;
+            o.textWidth = 7.5f;
+            o.textHeight = 0.8f;
+            o.textSize = 0.22f;
+            o.textAlign = "left";
+            o.sortingOrder = 11;
+
+            PrefabSpecBuilder.BuildTextElement(go, o, "t");
+
+            TMPro.TextMeshPro tmp = go.GetComponent<TMPro.TextMeshPro>();
+            Assert.IsNotNull(tmp);
+            Assert.AreEqual(TMPro.TextWrappingModes.Normal, tmp.textWrappingMode);
+            Assert.IsNotNull(TMPro.TMP_Settings.defaultFontAsset);
+            Assert.AreSame(TMPro.TMP_Settings.defaultFontAsset, tmp.font);
+            Assert.AreEqual(7.5f, tmp.rectTransform.sizeDelta.x, 0.0001f);
+            Assert.AreEqual(0.8f, tmp.rectTransform.sizeDelta.y, 0.0001f);
+            Assert.AreEqual(TMPro.TextAlignmentOptions.MidlineLeft, tmp.alignment);
+            Assert.AreEqual(11, go.GetComponent<MeshRenderer>().sortingOrder);
+            Assert.IsNull(go.GetComponent<TextKeyView>());
+            Assert.IsNull(go.GetComponent<TextMesh>());
+        }
+
+        [Test]
+        public void TmpText_BuildingAgain_ChangesNothing()
+        {
+            GameObject go = Make("Line");
+            SpecObject o = new SpecObject();
+            o.name = "Line";
+            o.textMeshPro = true;
+            o.textWidth = 4f;
+            o.textHeight = 1f;
+            PrefabSpecBuilder.BuildTextElement(go, o, "t");
+            PrefabSpecBuilder.BuildTextElement(go, o, "t");
+            Assert.AreEqual(1, go.GetComponents<TMPro.TextMeshPro>().Length);
+        }
+
+        [Test]
+        public void TmpText_WithoutSize_Throws()
+        {
+            GameObject go = Make("Line");
+            SpecObject o = new SpecObject();
+            o.name = "Line";
+            o.textMeshPro = true;
+            Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.BuildTextElement(go, o, "t"));
+        }
+
+        [Test]
+        public void TmpText_WithTextKey_Throws()
+        {
+            GameObject go = Make("Line");
+            SpecObject o = new SpecObject();
+            o.name = "Line";
+            o.textMeshPro = true;
+            o.textWidth = 4f;
+            o.textHeight = 1f;
+            o.textKey = "credits";
+            Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.BuildTextElement(go, o, "t"));
+        }
+
+        [Test]
+        public void TextKey_StillBuildsTextMesh()
+        {
+            GameObject go = Make("Label");
+            SpecObject o = new SpecObject();
+            o.name = "Label";
+            o.textKey = "credits";
+            PrefabSpecBuilder.BuildTextElement(go, o, "t");
+            Assert.IsNotNull(go.GetComponent<TextMesh>());
+            Assert.IsNull(go.GetComponent<TMPro.TextMeshPro>());
+        }
+
+        [Test]
+        public void SpecFile_TmpFieldsAreReadFromJson()
+        {
+            string json = "{\"prefabPath\":\"Assets/X.prefab\",\"root\":{\"name\":\"X\"}," +
+                "\"objects\":[{\"name\":\"T\",\"textMeshPro\":true,\"textWidth\":7.5,\"textHeight\":0.8}]}";
+            PrefabSpec spec = JsonUtility.FromJson<PrefabSpec>(json);
+            Assert.IsTrue(spec.objects[0].textMeshPro);
+            Assert.AreEqual(7.5f, spec.objects[0].textWidth, 0.0001f);
+            Assert.AreEqual(0.8f, spec.objects[0].textHeight, 0.0001f);
+        }
+
         // ---- station fields by name
 
         [Test]
@@ -280,7 +370,7 @@ namespace GoodEnoughRepairs.Tests
             string[] banned =
             {
                 "ShipView", "InventoryView", "WarningView", "CreditsView", "DayView", "DaySummaryView",
-                "StationView", "bay1View", "bay2View", "bay3View"
+                "StationView", "HintView", "bay1View", "bay2View", "bay3View"
             };
             for (int i = 0; i < banned.Length; i++)
             {

@@ -264,6 +264,22 @@ namespace GoodEnoughRepairs
             return line ?? "";
         }
 
+        // The longest line (most characters) stored for a moment key. The first one
+        // wins a tie. Read only: it does not use the random stream. Returns "" if the
+        // key or the file is unknown.
+        public string LongestLine(string momentKey)
+        {
+            string[] pool = GetPool(momentKey);
+            if (pool == null) return "";
+            string longest = "";
+            for (int i = 0; i < pool.Length; i++)
+            {
+                string line = pool[i];
+                if (line != null && line.Length > longest.Length) longest = line;
+            }
+            return longest;
+        }
+
         // Number of lines stored for a moment key (0 if unknown).
         public int LineCount(string momentKey)
         {
