@@ -35,12 +35,16 @@
  *
  * SCREENSHOTS ONLY WHEN NEEDED
  *   A spec with a screenshot is photographed when it changed, when no earlier
- *   shot exists in the temp folder ger_shots (outside the project), or when a game
- *   data file (balance.json or a file in content/) or the builder's own source is
- *   newer than the earlier shot. Nothing is stored in the project for this, so an
- *   unchanged build leaves no Git diff. To photograph everything again, delete the
- *   ger_shots folder in the system temp folder. The decision is
- *   ScreenshotDecision.ShouldPhotograph.
+ *   shot exists in the temp folder ger_shots (outside the project), or when a
+ *   file the picture depends on is newer than the earlier shot: a game data file
+ *   (balance.json or a file in content/), the builder's own source, the scene
+ *   file, any prefab under Assets/Prefabs, or any script under Assets/Scripts/UX.
+ *   This way a change in another spec that shares the scene also gives a new
+ *   picture. Nothing is stored in the project for this, so an unchanged build
+ *   leaves no Git diff. To photograph everything again, delete the ger_shots
+ *   folder in the system temp folder. The decision is
+ *   ScreenshotDecision.ShouldPhotograph; the file list is ShotDependencies.
+ *   This only decides when a shot is taken. It never changes a spec or game data.
  *
  * UNCHANGED BUILD WRITES NOTHING
  *   A prefab is saved only when the patch really changed it. The scene is saved
@@ -111,8 +115,8 @@
  *       scaleX, scaleY, scaleZ  local scale; 0 or left out means 1
  *       components[]   components to attach, by type name (see COMPONENT RULES)
  *       textKey        key in ui_text.json. Makes the object a text element: a
- *                      TextMesh with a built-in font and a TextKeyView that fills
- *                      it from the key. Keep the scale at 1 (use textSize).
+ *                      TextMesh with a built-in font and a TextKeyView that
+ *                      fills it from the key. Keep the scale at 1 (use textSize).
  *       textSize       text height in prefab units; 0 or left out means 0.3
  *       textColor      color of the text (same rules as "color")
  *       textAlign      "left", "center" or "right". Empty means "center".
@@ -1906,6 +1910,37 @@ namespace GoodEnoughRepairs.EditorTools
         }
 
         /// <summary>
+        /// Every file a shot of the given scene depends on: the data files (see
+        /// DataFiles), the scene file, every prefab under Assets/Prefabs and every
+        /// script under Assets/Scripts/UX. A change in any of them, even one made by
+        /// another spec, retakes the shot. This only decides when a shot is taken.
+        /// </summary>
+        public static string[] ShotDependencies(string scenePath)
+        {
+            List<string> files = new List<string>(DataFiles());
+            if (!string.IsNullOrEmpty(scenePath))
+            {
+                string scene = Path.GetFullPath(scenePath);
+                if (File.Exists(scene)) files.Add(scene);
+            }
+            string prefabs = Path.Combine(Application.dataPath, "Prefabs");
+            if (Directory.Exists(prefabs))
+            {
+                string[] found = Directory.GetFiles(prefabs, "*.prefab", SearchOption.AllDirectories);
+                Array.Sort(found, StringComparer.Ordinal);
+                files.AddRange(found);
+            }
+            string views = Path.Combine(Application.dataPath, "Scripts/UX");
+            if (Directory.Exists(views))
+            {
+                string[] found = Directory.GetFiles(views, "*.cs", SearchOption.AllDirectories);
+                Array.Sort(found, StringComparer.Ordinal);
+                files.AddRange(found);
+            }
+            return files.ToArray();
+        }
+
+        /// <summary>
         /// True when the shot file is missing, or any of the given files was written
         /// after it. A stale shot may show old text (for example raw [key] text).
         /// </summary>
@@ -2166,10 +2201,11 @@ namespace GoodEnoughRepairs.EditorTools
             Debug.Log("MADE: " + sc.path);
 
             bool requested = !string.IsNullOrEmpty(sc.screenshot);
-            // An earlier shot counts only when it is newer than every data file and
-            // the builder's source, so a text change in ui_text.json or a change in
-            // the builder gives a new shot.
-            bool shotCurrent = requested && !ShotIsStale(ShotPath(sc.screenshot), DataFiles());
+            // An earlier shot counts only when it is newer than every file the picture
+            // depends on: data files, the builder's source, the scene, the prefabs and
+            // the view scripts. So a change made by another spec sharing the scene or
+            // a text change in ui_text.json gives a new shot.
+            bool shotCurrent = requested && !ShotIsStale(ShotPath(sc.screenshot), ShotDependencies(sc.path));
             if (ScreenshotDecision.ShouldPhotograph(requested, changed, shotCurrent))
             {
                 ISampleView[] subjects = first.GetComponents<ISampleView>();

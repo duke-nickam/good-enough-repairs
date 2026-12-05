@@ -3,7 +3,7 @@ using System;
 namespace GoodEnoughRepairs
 {
     /// <summary>
-    /// The fallback hint: a mechanic line and one spare part that is on screen.
+    /// The fallback hint: a mechanic line and one part that is on screen.
     /// The part is on a docked ship (Ship, PartType) or in the inventory
     /// (IsInventory, InventoryIndex). Read-only for listeners.
     /// </summary>
@@ -12,19 +12,19 @@ namespace GoodEnoughRepairs
         /// <summary>The line from mechanic_lines.json (fallback_hint moment).</summary>
         public string Line { get; internal set; }
 
-        /// <summary>The spare part.</summary>
+        /// <summary>The marked part.</summary>
         public Part Part { get; private set; }
 
-        /// <summary>The ship carrying the spare part, or null when it is in the inventory.</summary>
+        /// <summary>The ship carrying the marked part, or null when it is in the inventory.</summary>
         public Ship Ship { get; private set; }
 
-        /// <summary>The slot type of the spare part on its ship.</summary>
+        /// <summary>The slot type of the marked part on its ship.</summary>
         public PartType PartType { get; private set; }
 
-        /// <summary>The inventory slot of the spare part, or -1 when it is on a ship.</summary>
+        /// <summary>The inventory slot of the marked part, or -1 when it is on a ship.</summary>
         public int InventoryIndex { get; private set; }
 
-        /// <summary>True when the spare part is in the inventory.</summary>
+        /// <summary>True when the marked part is in the inventory.</summary>
         public bool IsInventory { get; private set; }
 
         /// <summary>True when the part would pass an empty or too-weak slot of another docked ship.</summary>
@@ -60,15 +60,18 @@ namespace GoodEnoughRepairs
     }
 
     /// <summary>
-    /// Finds a spare part that is on screen: on a docked ship or in the inventory.
-    /// A part is spare when it would pass an empty or too-weak slot of a different
-    /// docked ship, or when it sits on its own ship above what that ship needs.
-    /// Order: parts that fix another ship first (ships by bay and slot, then the
-    /// inventory), then parts above their own ship's need (by bay and slot).
+    /// Finds a part worth marking, on screen: on a docked ship or in the inventory.
+    /// Only a move that leaves every ship involved passing is marked:
+    /// (a) an inventory part that passes an empty or too-weak slot of a docked ship, or
+    /// (b) a part on a docked ship that swaps with the same-type part of another
+    /// docked ship, so that both slots pass their own ship's required level (the
+    /// marked part is the one that goes into the other ship's weak slot).
+    /// A surplus part whose swap would break its own ship is never marked.
+    /// Order: ship parts by bay and slot, then the inventory.
     /// </summary>
     public static class SpareFinder
     {
-        /// <summary>The spare part, or null when none is on screen. Changes nothing.</summary>
+        /// <summary>The part to mark, or null when no such move exists. Changes nothing.</summary>
         public static FallbackHintInfo Find(DockingBays bays, Inventory inventory)
         {
             if (bays == null) return null;
@@ -82,7 +85,7 @@ namespace GoodEnoughRepairs
                 {
                     Part p = ship.GetPart(types[t]);
                     if (p == null) continue;
-                    if (FixesAnother(bays, ship, p)) return FallbackHintInfo.OnShip(ship, p, types[t], true);
+                    if (SwapKeepsBothPassing(bays, ship, p)) return FallbackHintInfo.OnShip(ship, p, types[t], true);
                 }
             }
 
@@ -92,25 +95,29 @@ namespace GoodEnoughRepairs
                 {
                     Part p = inventory.GetPart(i);
                     if (p == null) continue;
-                    if (FixesAnother(bays, null, p)) return FallbackHintInfo.InInventory(i, p, true);
-                }
-            }
-
-            for (int b = 0; b < bays.BayCount; b++)
-            {
-                Ship ship = bays.GetShip(b);
-                if (ship == null) continue;
-                for (int t = 0; t < types.Length; t++)
-                {
-                    Part p = ship.GetPart(types[t]);
-                    if (p == null) continue;
-                    if (p.Condition > ship.RequiredLevel) return FallbackHintInfo.OnShip(ship, p, types[t], false);
+                    if (FixesAnother(bays, p)) return FallbackHintInfo.InInventory(i, p, true);
                 }
             }
             return null;
         }
 
-        private static bool FixesAnother(DockingBays bays, Ship owner, Part part)
+        // An inventory part that passes an empty or weak slot of any docked ship.
+        private static bool FixesAnother(DockingBays bays, Part part)
+        {
+            for (int b = 0; b < bays.BayCount; b++)
+            {
+                Ship other = bays.GetShip(b);
+                if (other == null) continue;
+                if (!part.Passes(other.RequiredLevel)) continue;
+                Part there = other.GetPart(part.Type);
+                if (there == null || !there.Passes(other.RequiredLevel)) return true;
+            }
+            return false;
+        }
+
+        // True when the part (on 'owner') swaps with the same-type part of another
+        // docked ship, the other slot is weak or empty, and after the swap both slots pass.
+        private static bool SwapKeepsBothPassing(DockingBays bays, Ship owner, Part part)
         {
             for (int b = 0; b < bays.BayCount; b++)
             {
@@ -118,7 +125,10 @@ namespace GoodEnoughRepairs
                 if (other == null || other == owner) continue;
                 if (!part.Passes(other.RequiredLevel)) continue;
                 Part there = other.GetPart(part.Type);
-                if (there == null || !there.Passes(other.RequiredLevel)) return true;
+                if (there == null) continue;
+                if (there.Passes(other.RequiredLevel)) continue;
+                if (!there.Passes(owner.RequiredLevel)) continue;
+                return true;
             }
             return false;
         }

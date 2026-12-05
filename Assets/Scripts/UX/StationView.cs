@@ -18,8 +18,12 @@ namespace GoodEnoughRepairs
     /// anchor with the anchor's scale, placed by the builder. This view never
     /// moves or scales it: a docked ship shows where its bay's instance is. An
     /// empty bay shows its empty box, which sits at the same anchor.
+    ///
+    /// For the builder's screenshots this view is also an ISampleView: every ship
+    /// view shows a sample ship, so the sample hides the empty box of each bay that
+    /// has a ship view and sets the bay numbers of the box texts. Play is not changed.
     /// </summary>
-    public sealed class StationView : MonoBehaviour
+    public sealed class StationView : MonoBehaviour, ISampleView
     {
         [SerializeField] private int seed = 1;
 
@@ -195,6 +199,13 @@ namespace GoodEnoughRepairs
             run.Bays.ShipDocked += OnShipDocked;
             run.Bays.ShipLeft += OnShipLeft;
 
+            SetBayNumbers();
+            RefreshBays();
+        }
+
+        // Gives the text inside each empty box its bay number ({0} in bay_empty).
+        private void SetBayNumbers()
+        {
             for (int bay = 0; bay < GameRules.DockingBays; bay++)
             {
                 GameObject box = EmptyOf(bay);
@@ -202,7 +213,29 @@ namespace GoodEnoughRepairs
                 TextKeyView label = box.GetComponentInChildren<TextKeyView>(true);
                 if (label != null) label.SetArgs(bay + 1);
             }
-            RefreshBays();
+        }
+
+        /// <summary>
+        /// Sample for the builder's screenshots. Every ship view shows a sample ship,
+        /// so each bay that has a ship view holds a ship: its empty box is hidden, as
+        /// in play. The box texts get their bay numbers. Needs no run and changes no
+        /// rules. The builder reloads the scene afterwards, so nothing is saved.
+        /// </summary>
+        public void ShowSample(Run sampleRun, BalanceData sampleBalance, bool isSubject, string dialog,
+            int[] conditions)
+        {
+            SetBayNumbers();
+            for (int bay = 0; bay < GameRules.DockingBays; bay++)
+            {
+                GameObject box = EmptyOf(bay);
+                if (box == null || ViewOf(bay) == null) continue;
+                if (box.activeSelf) box.SetActive(false);
+            }
+        }
+
+        /// <summary>The station has nothing to center.</summary>
+        public void CenterOn(Vector3 worldPoint)
+        {
         }
 
         private void Unsubscribe()

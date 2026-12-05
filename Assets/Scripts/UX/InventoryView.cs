@@ -25,7 +25,7 @@ namespace GoodEnoughRepairs
         [Tooltip("Mark at the fighter's required level. Same parent as the fill.")]
         public Transform fighterMark;
 
-        [Tooltip("Optional. Marker shown by the hint when the spare part is in this slot.")]
+        [Tooltip("Optional. Marker shown by the hint when the marked part is in this slot. Fitted to the area sprite's bounds.")]
         public SpriteRenderer spareMarker;
     }
 
@@ -47,7 +47,9 @@ namespace GoodEnoughRepairs
     /// PartBinned events.
     ///
     /// Spare markers all start hidden, and every redraw hides them again except
-    /// the one of the slot marked as spare.
+    /// the one of the slot marked as spare. That marker is fitted to its slot's
+    /// area sprite (MarkerFrame), so it frames exactly one slot and is not drawn
+    /// above the slot's label.
     ///
     /// Bar marks: a mark is placed at fill X + full fill scale X * level / 100, so
     /// the bar sprite must be 1 world unit wide at scale 1 (like the ship bars).
@@ -185,7 +187,11 @@ namespace GoodEnoughRepairs
                 if (s == null) continue;
 
                 Part part = moves == null ? null : moves.Inventory.GetPart(i);
-                if (s.spareMarker != null && i == spareIndex) s.spareMarker.enabled = true;
+                if (s.spareMarker != null && i == spareIndex)
+                {
+                    s.spareMarker.enabled = true;
+                    MarkerFrame.Fit(s.spareMarker, s.area);
+                }
                 PlaceMarks(s, i);
                 if (s.fill == null) continue;
 
