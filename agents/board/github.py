@@ -39,8 +39,9 @@ class GhError(RuntimeError):
 
 
 # Errors where the request never reached GitHub (no connection made), so trying again cannot repeat an action.
-CONNECT_ERRORS = ("TLS handshake timeout", "dial tcp", "connectex", "no such host", "could not resolve host")
-RETRY_WAITS = (5, 15, 30, 60)  # seconds between tries
+CONNECT_ERRORS = ("TLS handshake timeout", "dial tcp", "connectex", "no such host", "could not resolve host",
+                  "error connecting to")
+RETRY_WAITS = (5, 15, 30, 60, 120, 240)  # seconds between tries, about 8 minutes in all
 
 
 def gh(*args, stdin=None):

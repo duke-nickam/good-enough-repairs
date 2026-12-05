@@ -874,7 +874,8 @@ class Runner:
         log(who, f"#{n}: design note posted, the Director reviews it")
         issue = self.board.issue(n)
         try:
-            verdict, usage, _ = self.agents.review_note(card.to_markdown(), note, self.thread_text(issue))
+            verdict, usage, _ = self.agents.review_note(card.to_markdown(), note, self.thread_text(issue),
+                                                        self.ws.list_files())
             total = self.add_tokens(t, [usage])
         except (AgentError, ValueError) as e:
             verdict = {"verdict": "ask", "summary": f"My review reply was unusable ({e}).", "questions": [

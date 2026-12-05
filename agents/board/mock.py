@@ -108,7 +108,7 @@ class MockAgents:
         seen = f" Looked at {len(images)} screenshot(s)." if images else ""
         return {"verdict": "approve", "summary": "Meets the acceptance criteria." + seen, "issues": []}, USAGE, "mock"
 
-    def review_note(self, card_md, note, thread):
+    def review_note(self, card_md, note, thread, repo_files=""):
         if "inventory" in card_md.lower():
             return {"verdict": "ask", "summary": "One rule the GDD leaves open.", "answers": [],
                     "questions": ["Can the player throw away a part from a full inventory?"]}, USAGE, "mock"
