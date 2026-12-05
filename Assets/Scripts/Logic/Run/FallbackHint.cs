@@ -27,7 +27,7 @@ namespace GoodEnoughRepairs
         /// <summary>True when the marked part is in the inventory.</summary>
         public bool IsInventory { get; private set; }
 
-        /// <summary>True when the part would pass an empty or too-weak slot of another docked ship.</summary>
+        /// <summary>True when the move fixes a ship: the part would pass an empty or too-weak slot of another docked ship, or (on a ship) the swap fixes the part's own ship.</summary>
         public bool FixesOtherShip { get; private set; }
 
         private FallbackHintInfo()
@@ -63,10 +63,10 @@ namespace GoodEnoughRepairs
     /// Finds a part worth marking, on screen: on a docked ship or in the inventory.
     /// Only a move that leaves every ship involved passing is marked:
     /// (a) an inventory part that passes an empty or too-weak slot of a docked ship, or
-    /// (b) a part on a docked ship that swaps with the same-type part of another
-    /// docked ship, so that both slots pass their own ship's required level (the
-    /// marked part is the one that goes into the other ship's weak slot).
-    /// A surplus part whose swap would break its own ship is never marked.
+    /// (b) a part on a docked ship that is below its own ship's required level but
+    /// passes another docked ship's level, where that other ship's same-type part
+    /// passes the first ship's level (so a swap leaves both slots passing).
+    /// The marked part is the weak one, not the surplus donor part.
     /// Order: ship parts by bay and slot, then the inventory.
     /// </summary>
     public static class SpareFinder
@@ -85,7 +85,7 @@ namespace GoodEnoughRepairs
                 {
                     Part p = ship.GetPart(types[t]);
                     if (p == null) continue;
-                    if (SwapKeepsBothPassing(bays, ship, p)) return FallbackHintInfo.OnShip(ship, p, types[t], true);
+                    if (WeakPartFitsOther(bays, ship, p)) return FallbackHintInfo.OnShip(ship, p, types[t], true);
                 }
             }
 
@@ -115,10 +115,12 @@ namespace GoodEnoughRepairs
             return false;
         }
 
-        // True when the part (on 'owner') swaps with the same-type part of another
-        // docked ship, the other slot is weak or empty, and after the swap both slots pass.
-        private static bool SwapKeepsBothPassing(DockingBays bays, Ship owner, Part part)
+        // True when the part (on 'owner') is below the owner's level, passes another
+        // docked ship's level, and that ship's same-type part passes the owner's level.
+        // After the swap both slots pass.
+        private static bool WeakPartFitsOther(DockingBays bays, Ship owner, Part part)
         {
+            if (part.Passes(owner.RequiredLevel)) return false;
             for (int b = 0; b < bays.BayCount; b++)
             {
                 Ship other = bays.GetShip(b);
@@ -126,7 +128,6 @@ namespace GoodEnoughRepairs
                 if (!part.Passes(other.RequiredLevel)) continue;
                 Part there = other.GetPart(part.Type);
                 if (there == null) continue;
-                if (there.Passes(other.RequiredLevel)) continue;
                 if (!there.Passes(owner.RequiredLevel)) continue;
                 return true;
             }

@@ -70,6 +70,25 @@ namespace GoodEnoughRepairs
             return null;
         }
 
+        // Splits the three ships into the lowest level, the highest level and the third.
+        private static void PickShips(Rig rig, out Ship lo, out Ship hi, out Ship third)
+        {
+            Ship[] ships = { rig.A, rig.B, rig.C };
+            lo = ships[0];
+            hi = ships[0];
+            for (int i = 1; i < ships.Length; i++)
+            {
+                if (ships[i].RequiredLevel < lo.RequiredLevel) lo = ships[i];
+                if (ships[i].RequiredLevel > hi.RequiredLevel) hi = ships[i];
+            }
+            third = null;
+            for (int i = 0; i < ships.Length; i++)
+            {
+                if (ships[i] != lo && ships[i] != hi) third = ships[i];
+            }
+            Assert.IsNotNull(third);
+        }
+
         // Test setup only: sets a part without any command or event.
         private static void SetPart(Ship ship, PartType type, Part part)
         {
@@ -213,23 +232,11 @@ namespace GoodEnoughRepairs
         }
 
         [Test]
-        public void SwapWhereBothSlotsPassIsMarked()
+        public void SwapWhereBothSlotsPassMarksTheWeakPart()
         {
             Rig rig = NewMixedRig();
-            Ship[] ships = { rig.A, rig.B, rig.C };
-            Ship lo = ships[0];
-            Ship hi = ships[0];
-            for (int i = 1; i < ships.Length; i++)
-            {
-                if (ships[i].RequiredLevel < lo.RequiredLevel) lo = ships[i];
-                if (ships[i].RequiredLevel > hi.RequiredLevel) hi = ships[i];
-            }
-            Ship third = null;
-            for (int i = 0; i < ships.Length; i++)
-            {
-                if (ships[i] != lo && ships[i] != hi) third = ships[i];
-            }
-            Assert.IsNotNull(third);
+            Ship lo, hi, third;
+            PickShips(rig, out lo, out hi, out third);
 
             Neutralize(lo);
             Neutralize(hi);
@@ -237,20 +244,54 @@ namespace GoodEnoughRepairs
             // hi has a weak engine that still passes lo. lo has an engine that passes hi.
             SetPart(hi, PartType.Engine, new Part(PartType.Engine, hi.RequiredLevel - 1));
             SetPart(lo, PartType.Engine, new Part(PartType.Engine, hi.RequiredLevel));
-            Part marked = lo.GetPart(PartType.Engine);
-            Part weak = hi.GetPart(PartType.Engine);
-            Assert.IsTrue(weak.Passes(lo.RequiredLevel));
+            Part marked = hi.GetPart(PartType.Engine);
+            Part donor = lo.GetPart(PartType.Engine);
+            Assert.IsTrue(marked.Passes(lo.RequiredLevel));
+            Assert.IsFalse(marked.Passes(hi.RequiredLevel));
 
             DropByRelease(rig, third);
             Assert.AreEqual(1, rig.Hints.Count);
             FallbackHintInfo hint = rig.Hints[0];
             AssertReal(rig, hint);
             Assert.IsFalse(hint.IsInventory);
-            Assert.AreSame(lo, hint.Ship);
+            Assert.AreSame(hi, hint.Ship);
             Assert.AreEqual(PartType.Engine, hint.PartType);
             Assert.AreSame(marked, hint.Part);
+            Assert.AreNotSame(donor, hint.Part);
             Assert.IsTrue(hint.FixesOtherShip);
-            Assert.IsTrue(hint.Part.Passes(hi.RequiredLevel));
+            Assert.IsFalse(hint.Part.Passes(hi.RequiredLevel));
+            Assert.IsTrue(hint.Part.Passes(lo.RequiredLevel));
+        }
+
+        [Test]
+        public void WeakThrusterOfTheStricterShipThatFitsTheLooserShipIsMarked()
+        {
+            // The Dec 5 case: a fighter's weak thruster that passes a freighter,
+            // and a freighter with a surplus thruster. The fighter's thruster is marked.
+            Rig rig = NewMixedRig();
+            Ship loose, strict, third;
+            PickShips(rig, out loose, out strict, out third);
+
+            Neutralize(loose);
+            Neutralize(strict);
+            Neutralize(third);
+            SetPart(strict, PartType.Thruster, new Part(PartType.Thruster, loose.RequiredLevel));
+            SetPart(loose, PartType.Thruster, new Part(PartType.Thruster, 100));
+            Part weak = strict.GetPart(PartType.Thruster);
+            Part surplus = loose.GetPart(PartType.Thruster);
+            Assert.IsFalse(weak.Passes(strict.RequiredLevel));
+            Assert.IsTrue(weak.Passes(loose.RequiredLevel));
+            Assert.IsTrue(surplus.Passes(strict.RequiredLevel));
+
+            DropByRelease(rig, third);
+            Assert.AreEqual(1, rig.Hints.Count);
+            FallbackHintInfo hint = rig.Hints[0];
+            AssertReal(rig, hint);
+            Assert.IsFalse(hint.IsInventory);
+            Assert.AreSame(strict, hint.Ship);
+            Assert.AreEqual(PartType.Thruster, hint.PartType);
+            Assert.AreSame(weak, hint.Part);
+            Assert.AreNotSame(surplus, hint.Part);
         }
 
         [Test]
