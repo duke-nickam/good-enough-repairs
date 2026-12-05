@@ -21,7 +21,7 @@
       "posX": -2.6, "posY": -2.7, "textSize": 0.2, "textAlign": "left" },
 
     { "name": "Slot1", "posX": -1.9, "posY": 1.6 },
-    { "name": "Slot1_Spare", "parent": "Slot1", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.6, "scaleY": 0.84 },
+    { "name": "Slot1_Spare", "parent": "Slot1", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot1_Area", "parent": "Slot1", "sprite": "box", "color": "#3A3D45", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot1_Track", "parent": "Slot1", "sprite": "barLeft", "color": "track", "sortingOrder": 2, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.3 },
     { "name": "Slot1_Fill", "parent": "Slot1", "sprite": "barLeft", "color": "#00000000", "sortingOrder": 3, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.18 },
@@ -29,7 +29,7 @@
     { "name": "Slot1_MarkFighter", "parent": "Slot1", "sprite": "box", "color": "marker", "sortingOrder": 4, "posX": 0.6, "scaleX": 0.06, "scaleY": 0.46 },
 
     { "name": "Slot2", "posX": -1.9, "posY": 0.8 },
-    { "name": "Slot2_Spare", "parent": "Slot2", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.6, "scaleY": 0.84 },
+    { "name": "Slot2_Spare", "parent": "Slot2", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot2_Area", "parent": "Slot2", "sprite": "box", "color": "#3A3D45", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot2_Track", "parent": "Slot2", "sprite": "barLeft", "color": "track", "sortingOrder": 2, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.3 },
     { "name": "Slot2_Fill", "parent": "Slot2", "sprite": "barLeft", "color": "#00000000", "sortingOrder": 3, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.18 },
@@ -37,7 +37,7 @@
     { "name": "Slot2_MarkFighter", "parent": "Slot2", "sprite": "box", "color": "marker", "sortingOrder": 4, "posX": 0.6, "scaleX": 0.06, "scaleY": 0.46 },
 
     { "name": "Slot3", "posX": -1.9, "posY": 0 },
-    { "name": "Slot3_Spare", "parent": "Slot3", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.6, "scaleY": 0.84 },
+    { "name": "Slot3_Spare", "parent": "Slot3", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot3_Area", "parent": "Slot3", "sprite": "box", "color": "#3A3D45", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot3_Track", "parent": "Slot3", "sprite": "barLeft", "color": "track", "sortingOrder": 2, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.3 },
     { "name": "Slot3_Fill", "parent": "Slot3", "sprite": "barLeft", "color": "#00000000", "sortingOrder": 3, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.18 },
@@ -45,7 +45,7 @@
     { "name": "Slot3_MarkFighter", "parent": "Slot3", "sprite": "box", "color": "marker", "sortingOrder": 4, "posX": 0.6, "scaleX": 0.06, "scaleY": 0.46 },
 
     { "name": "Slot4", "posX": -1.9, "posY": -0.8 },
-    { "name": "Slot4_Spare", "parent": "Slot4", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.6, "scaleY": 0.84 },
+    { "name": "Slot4_Spare", "parent": "Slot4", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot4_Area", "parent": "Slot4", "sprite": "box", "color": "#3A3D45", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot4_Track", "parent": "Slot4", "sprite": "barLeft", "color": "track", "sortingOrder": 2, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.3 },
     { "name": "Slot4_Fill", "parent": "Slot4", "sprite": "barLeft", "color": "#00000000", "sortingOrder": 3, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.18 },
@@ -53,7 +53,7 @@
     { "name": "Slot4_MarkFighter", "parent": "Slot4", "sprite": "box", "color": "marker", "sortingOrder": 4, "posX": 0.6, "scaleX": 0.06, "scaleY": 0.46 },
 
     { "name": "Slot5", "posX": -1.9, "posY": -1.6 },
-    { "name": "Slot5_Spare", "parent": "Slot5", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.6, "scaleY": 0.84 },
+    { "name": "Slot5_Spare", "parent": "Slot5", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot5_Area", "parent": "Slot5", "sprite": "box", "color": "#3A3D45", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot5_Track", "parent": "Slot5", "sprite": "barLeft", "color": "track", "sortingOrder": 2, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.3 },
     { "name": "Slot5_Fill", "parent": "Slot5", "sprite": "barLeft", "color": "#00000000", "sortingOrder": 3, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.18 },
@@ -61,7 +61,7 @@
     { "name": "Slot5_MarkFighter", "parent": "Slot5", "sprite": "box", "color": "marker", "sortingOrder": 4, "posX": 0.6, "scaleX": 0.06, "scaleY": 0.46 },
 
     { "name": "Slot6", "posX": 1.9, "posY": 1.6 },
-    { "name": "Slot6_Spare", "parent": "Slot6", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.6, "scaleY": 0.84 },
+    { "name": "Slot6_Spare", "parent": "Slot6", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot6_Area", "parent": "Slot6", "sprite": "box", "color": "#3A3D45", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot6_Track", "parent": "Slot6", "sprite": "barLeft", "color": "track", "sortingOrder": 2, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.3 },
     { "name": "Slot6_Fill", "parent": "Slot6", "sprite": "barLeft", "color": "#00000000", "sortingOrder": 3, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.18 },
@@ -69,7 +69,7 @@
     { "name": "Slot6_MarkFighter", "parent": "Slot6", "sprite": "box", "color": "marker", "sortingOrder": 4, "posX": 0.6, "scaleX": 0.06, "scaleY": 0.46 },
 
     { "name": "Slot7", "posX": 1.9, "posY": 0.8 },
-    { "name": "Slot7_Spare", "parent": "Slot7", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.6, "scaleY": 0.84 },
+    { "name": "Slot7_Spare", "parent": "Slot7", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot7_Area", "parent": "Slot7", "sprite": "box", "color": "#3A3D45", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot7_Track", "parent": "Slot7", "sprite": "barLeft", "color": "track", "sortingOrder": 2, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.3 },
     { "name": "Slot7_Fill", "parent": "Slot7", "sprite": "barLeft", "color": "#00000000", "sortingOrder": 3, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.18 },
@@ -77,7 +77,7 @@
     { "name": "Slot7_MarkFighter", "parent": "Slot7", "sprite": "box", "color": "marker", "sortingOrder": 4, "posX": 0.6, "scaleX": 0.06, "scaleY": 0.46 },
 
     { "name": "Slot8", "posX": 1.9, "posY": 0 },
-    { "name": "Slot8_Spare", "parent": "Slot8", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.6, "scaleY": 0.84 },
+    { "name": "Slot8_Spare", "parent": "Slot8", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot8_Area", "parent": "Slot8", "sprite": "box", "color": "#3A3D45", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot8_Track", "parent": "Slot8", "sprite": "barLeft", "color": "track", "sortingOrder": 2, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.3 },
     { "name": "Slot8_Fill", "parent": "Slot8", "sprite": "barLeft", "color": "#00000000", "sortingOrder": 3, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.18 },
@@ -85,7 +85,7 @@
     { "name": "Slot8_MarkFighter", "parent": "Slot8", "sprite": "box", "color": "marker", "sortingOrder": 4, "posX": 0.6, "scaleX": 0.06, "scaleY": 0.46 },
 
     { "name": "Slot9", "posX": 1.9, "posY": -0.8 },
-    { "name": "Slot9_Spare", "parent": "Slot9", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.6, "scaleY": 0.84 },
+    { "name": "Slot9_Spare", "parent": "Slot9", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot9_Area", "parent": "Slot9", "sprite": "box", "color": "#3A3D45", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot9_Track", "parent": "Slot9", "sprite": "barLeft", "color": "track", "sortingOrder": 2, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.3 },
     { "name": "Slot9_Fill", "parent": "Slot9", "sprite": "barLeft", "color": "#00000000", "sortingOrder": 3, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.18 },
@@ -93,7 +93,7 @@
     { "name": "Slot9_MarkFighter", "parent": "Slot9", "sprite": "box", "color": "marker", "sortingOrder": 4, "posX": 0.6, "scaleX": 0.06, "scaleY": 0.46 },
 
     { "name": "Slot10", "posX": 1.9, "posY": -1.6 },
-    { "name": "Slot10_Spare", "parent": "Slot10", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.6, "scaleY": 0.84 },
+    { "name": "Slot10_Spare", "parent": "Slot10", "sprite": "box", "color": "#FFD23F", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot10_Area", "parent": "Slot10", "sprite": "box", "color": "#3A3D45", "sortingOrder": 1, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot10_Track", "parent": "Slot10", "sprite": "barLeft", "color": "track", "sortingOrder": 2, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.3 },
     { "name": "Slot10_Fill", "parent": "Slot10", "sprite": "barLeft", "color": "#00000000", "sortingOrder": 3, "posX": -1.5, "scaleX": 3.0, "scaleY": 0.18 },
