@@ -406,7 +406,8 @@ class Runner:
             usages.append(usage)
             if plan.get("type") in ("question", "note"):
                 break
-            problems = validate_plan(plan, set(self.ws.list_files().splitlines()), self.screenshot_names())
+            problems = validate_plan(plan, set(self.ws.list_files().splitlines()), self.screenshot_names(),
+                                     self.check_shots())
             if not problems and len(plan.get("epics") or []) != 1:
                 problems = ["the plan must have exactly one epic: the one named above"]
             if not problems:
@@ -962,7 +963,7 @@ class Runner:
                 break
             task = dict(verdict.get("task") or {}, key="t1", depends_on=[])
             problems = validate_plan({"epics": [{"title": "triage", "tasks": [task]}]}, set(repo.splitlines()),
-                                     self.screenshot_names())
+                                     self.screenshot_names(), self.check_shots())
             others = {}
             for i in items.values():
                 c = self.card(i.number) if i.kind == "task" and i.state == "OPEN" else None
@@ -1144,11 +1145,29 @@ class Runner:
                     names.add(name)
         return names
 
+    def check_shots(self):
+        """Check script path -> the screenshot names it makes, or "all", from its "Produces screenshots:" line.
+        Scripts without the line make none."""
+        out = {}
+        for f in self.ws.list_files().splitlines():
+            if f.startswith("agents/checks/") and f.endswith(".py"):
+                m = re.search(r"Produces screenshots:\s*(.+)", self.ws.read(f) or "")
+                if not m:
+                    out[f] = set()
+                elif m.group(1).strip().lower().startswith("every spec"):
+                    out[f] = "all"
+                else:
+                    out[f] = set(re.findall(r"[\w.-]+\.png", m.group(1)))
+        return out
+
     def repo_listing(self):
-        """The repo's file names for the Director, and the screenshot names its specs make."""
+        """The repo's file names for the Director, the screenshot names its specs make, and the checks that make them."""
         names = sorted(self.screenshot_names())
+        makers = [f"{f} ({'every spec' if v == 'all' else ', '.join(sorted(v))})"
+                  for f, v in sorted(self.check_shots().items()) if v]
         return (self.ws.list_files() + "\n\nScreenshots the specs make (the names a task's \"screenshots\" may use): "
-                + (", ".join(names) or "none yet"))
+                + (", ".join(names) or "none yet")
+                + "\nChecks that make screenshots: " + ("; ".join(makers) or "none"))
 
     def add_screenshots(self, n, card, wanted):
         """A review asked for pictures it did not get: the next attempt's review gets them. -> the names added."""

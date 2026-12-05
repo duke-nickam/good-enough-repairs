@@ -9,6 +9,8 @@ Usage: python agents/checks/build_unity.py <method> <builder source path> [unity
   project path    optional; by default the project is found by walking up from the
                   builder source path to the folder that holds Assets and ProjectSettings
 
+Produces screenshots: every spec
+
 Unity's executable path comes only from the UNITY_PATH environment variable.
 Unity runs with -executeMethod and -quit, with graphics on (screenshots need
 rendering). The log is written to a temp folder outside the project.

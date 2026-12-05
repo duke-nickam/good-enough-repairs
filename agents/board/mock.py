@@ -43,7 +43,8 @@ TASKS = {
 }
 
 # A stand-in for a builder check: Unity "makes" a prefab and a screenshot (a 1x1 PNG), and says so.
-MOCK_BUILD = """import base64, os, sys, tempfile
+MOCK_BUILD = """\"\"\"Mock builder. Produces screenshots: ShipInBay.png\"\"\"
+import base64, os, sys, tempfile
 os.makedirs("Assets/Prefabs", exist_ok=True)
 open("Assets/Prefabs/ShipInBay.prefab", "w").write("%YAML 1.1\\n")
 png = os.path.join(tempfile.mkdtemp(prefix="ger_shots_"), "ShipInBay.png")

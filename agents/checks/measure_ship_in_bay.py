@@ -9,6 +9,8 @@ The script runs GoodEnoughRepairs.EditorTools.ShipInBayMeasure.Run and prints th
 MEASURE lines and the RESULT line from Unity's log, and any
 "SCREENSHOT: <absolute path>" lines the run made.
 
+Produces screenshots: ship_in_bay.png
+
 The ship is measured against the Bay1 anchor (its position and its scale), not
 against a screen rectangle. The bar fill ratio and color checks stay.
 

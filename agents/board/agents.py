@@ -52,7 +52,8 @@ check prints "MADE: <path>" for each file Unity made (the runner commits them) a
 for each screenshot it took.
 screenshots: when the result is judged from a picture, list every screenshot the review needs; the runner gives the
 review exactly these, taken in this check or still current from an earlier one. A name is the "screenshot" value of
-a spec (a spec the plan writes may add one: <spec name>.png). A task with no picture to judge lists none.
+a spec (a spec the plan writes may add one: <spec name>.png). A task with no picture to judge lists none. The
+task's checks must make every screenshot it lists: each check says in its file which ones it makes.
 You see the GDD and the repo's file names, not the files' contents: never state what a file holds unless the GDD
 says so. If a task needs a fact the GDD leaves open (a list, a name, a value two tasks must agree on), ask the
 designer instead of choosing it. Formats that the plan's own tasks create are theirs to define. Keep the plan as small as the request
@@ -310,9 +311,33 @@ def screenshot_problems(k, task, shot_names, plan_specs):
     return p
 
 
-def validate_plan(plan, repo_files, shot_names=None):
+def check_shot_problems(k, task, check_shots):
+    """A task's checks must make every screenshot it lists. check_shots: check script path -> the names it makes,
+    or "all" (every spec), from each script's "Produces screenshots:" line; a script missing from it is unknown."""
+    shots = [x for x in task.get("screenshots") or [] if isinstance(x, str)]
+    if not shots:
+        return []
+    made = set()
+    for c in task.get("checks") or []:
+        words = str(c).split()
+        script = words[1] if len(words) > 1 else ""
+        if script not in check_shots:
+            return []  # a check this plan writes, or one the runner cannot read: no judgement
+        if check_shots[script] == "all":
+            return []
+        made |= check_shots[script]
+    missing = [x for x in shots if x not in made]
+    if not missing:
+        return []
+    makers = ", ".join(f"{os.path.basename(s)} ({'every spec' if v == 'all' else ', '.join(sorted(v))})"
+                       for s, v in sorted(check_shots.items()) if v)
+    return [f"{k}: none of this task's checks makes the screenshot(s) {', '.join(missing)}; add a check that does. "
+            f"Checks that make screenshots: {makers or 'none'}"]
+
+
+def validate_plan(plan, repo_files, shot_names=None, check_shots=None):
     """Rules a plan must follow. Returns a list of problems (empty = ok). shot_names: the "screenshot" names in the
-    repo's specs (None skips the screenshot rules)."""
+    repo's specs (None skips the screenshot rules). check_shots: what each check script makes (None skips that rule)."""
     p = []
     plan_specs = {m.group(1) for e in plan.get("epics") or [] if isinstance(e, dict)
                   for t in e.get("tasks") or [] if isinstance(t, dict)
@@ -351,6 +376,8 @@ def validate_plan(plan, repo_files, shot_names=None):
                 p.append(f"{k}: needs acceptance criteria")
             if shot_names is not None:
                 p += screenshot_problems(k, t, shot_names, plan_specs)
+            if check_shots is not None:
+                p += check_shot_problems(k, t, check_shots)
             files = t.get("files") or []
             if not files:
                 p.append(f"{k}: needs at least one file to write")
