@@ -170,11 +170,14 @@ class Runner:
             return self.goal_step(r, items, open_planned)  # gaps were ranked but no epic got its tasks: plan now
         if last.get("event") != "epic_done" or open_planned:
             return  # waiting: for the designer's answer, or for the open epic
-        done = 0
+        done = 0  # epics the crew did alone since the designer last took part (a comment here, or in an epic)
         for c in reversed(r.comments):
             if not c.marker:
                 break
-            done += c.marker.get("event") == "epic_done"
+            if c.marker.get("event") == "epic_done":
+                if not c.marker.get("alone"):
+                    break
+                done += 1
         limit = int(self.s.get("goal_epic_limit", 3))
         if done >= limit:
             self.board.comment(r.number, crew_comment(
@@ -552,6 +555,15 @@ class Runner:
             elif any(t.status in ACTIVE or t.state == "CLOSED" for t in tasks) and e.status != "In progress":
                 self.board.set_status(e.number, "In progress")
 
+    def epic_alone(self, e):
+        """True when the crew did the epic without the designer: its tasks were approved automatically and nobody
+        but the crew wrote on the epic or its tasks. Merging the pull request does not count."""
+        if not self.s.get("autoapprove_tasks"):
+            return False  # the designer moved every task to Todo
+        numbers = [e.number] + [t.number for t in self.board.items()
+                                if t.kind == "task" and getattr(self.card(t.number), "epic", None) == e.number]
+        return all(c.marker for n in numbers for c in self.board.issue(n).comments)
+
     def epic_done(self, e, requests):
         """Tells the open goal that planned the epic, once: its next turn checks the goal again."""
         for r in requests:
@@ -559,8 +571,9 @@ class Runner:
             planned = any(e.number in m.get("epics", []) for m in marks if m.get("event") == "plan")
             told = any(m.get("epic") == e.number for m in marks if m.get("event") == "epic_done")
             if planned and not told:
+                alone = self.epic_alone(e)
                 self.board.comment(r.number, crew_comment("Runner", f"Epic #{e.number} {e.title} is Done.",
-                                                          "epic_done", epic=e.number))
+                                                          "epic_done", epic=e.number, alone=alone))
                 log("Runner", f"epic #{e.number}: Done, told request #{r.number}")
 
     # ------------------------------------------------------------ picking and working a task
