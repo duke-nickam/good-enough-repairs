@@ -27,6 +27,9 @@ namespace GoodEnoughRepairs
 
         [Tooltip("Optional. Marker shown by the hint when the marked part is in this slot. Fitted to the area sprite's bounds.")]
         public SpriteRenderer spareMarker;
+
+        [Tooltip("Optional. Shows the name of the part in this slot. Empty slot shows no name.")]
+        public PartLabelView nameLabel;
     }
 
     /// <summary>
@@ -50,6 +53,9 @@ namespace GoodEnoughRepairs
     /// the one of the slot marked as spare. That marker is fitted to its slot's
     /// area sprite (MarkerFrame), so it frames exactly one slot and is not drawn
     /// above the slot's label.
+    ///
+    /// Part names: every redraw calls the slot's PartLabelView (nameLabel) with
+    /// the stored part, so a filled slot shows its name and an empty one none.
     ///
     /// Bar marks: a mark is placed at fill X + full fill scale X * level / 100, so
     /// the bar sprite must be 1 world unit wide at scale 1 (like the ship bars).
@@ -187,6 +193,7 @@ namespace GoodEnoughRepairs
                 if (s == null) continue;
 
                 Part part = moves == null ? null : moves.Inventory.GetPart(i);
+                if (s.nameLabel != null) s.nameLabel.Show(part);
                 if (s.spareMarker != null && i == spareIndex)
                 {
                     s.spareMarker.enabled = true;
