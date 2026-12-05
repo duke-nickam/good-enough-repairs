@@ -6,11 +6,11 @@ namespace GoodEnoughRepairs
 {
     /// <summary>
     /// The end-of-day panel. It shows Earned, Spent, Upkeep and Balance, with a
-    /// Continue button. The title names the day that ended. When the run is over
-    /// (bankrupt or the last day) it shows the run-over title and a Play again
-    /// button instead. The state is in SummaryPanelState (Logic); this view only
-    /// shows it and forwards the buttons. All words come from ui_text.json
-    /// through the text elements (TextKeyView); this view only sets keys and numbers.
+    /// Continue button. The title names the day that ended. After the last day (or a
+    /// bankruptcy) the same button leads to the run end screen (RunEndView). The
+    /// state is in SummaryPanelState (Logic); this view only shows it and forwards
+    /// the button. All words come from ui_text.json through the text elements
+    /// (TextKeyView); this view only sets keys and numbers.
     /// </summary>
     public sealed class DaySummaryView : MonoBehaviour, ISampleView
     {
@@ -20,7 +20,7 @@ namespace GoodEnoughRepairs
         [Tooltip("Optional. Shown and hidden with the panel, blocks clicks behind it.")]
         public GameObject clickBlocker;
 
-        [Tooltip("Title. The view sets its key and, for the day title, {0} is the day that ended.")]
+        [Tooltip("Title. The view sets its key and {0} is the day that ended.")]
         public TextKeyView titleText;
         [Tooltip("Key summary_earned, {0} is the number.")]
         public TextKeyView earnedText;
@@ -33,10 +33,8 @@ namespace GoodEnoughRepairs
         [Tooltip("Key summary_note. Hidden when the run is over.")]
         public TextKeyView noteText;
 
-        [Tooltip("Continue button (label key summary_continue). Hidden when the run is over.")]
+        [Tooltip("Continue button (label key summary_continue). After the last day it opens the run end screen.")]
         public Button continueButton;
-        [Tooltip("Play again button (label key run_end_play_again). Shown only when the run is over.")]
-        public Button playAgainButton;
 
         private readonly SummaryPanelState state = new SummaryPanelState();
         private bool hooked;
@@ -45,9 +43,7 @@ namespace GoodEnoughRepairs
         public bool IsOpen { get { return state.IsOpen; } }
         /// <summary>True when the open panel shows the Continue button.</summary>
         public bool ShowsContinue { get { return state.ShowsContinue; } }
-        /// <summary>True when the open panel shows the Play again button.</summary>
-        public bool ShowsPlayAgain { get { return state.ShowsPlayAgain; } }
-        /// <summary>True when the panel says the run is over.</summary>
+        /// <summary>True when this summary ended the run.</summary>
         public bool IsRunOver { get { return state.IsRunOver; } }
         /// <summary>Key of the title shown now.</summary>
         public string TitleKey { get { return state.TitleKey; } }
@@ -55,27 +51,22 @@ namespace GoodEnoughRepairs
         public DaySummary Shown { get { return state.Shown; } }
 
         /// <summary>
-        /// Connects to a run. continued is called after Continue moved the run on;
-        /// playAgain is called when Play again is pressed.
+        /// Connects to a run. continued is called after Continue moved the run on
+        /// to the next day.
         /// </summary>
-        public void Bind(Run newRun, Action continued, Action playAgain)
+        public void Bind(Run newRun, Action continued)
         {
             if (!hooked)
             {
                 state.Changed += Apply;
                 hooked = true;
             }
-            state.Bind(newRun, continued, playAgain);
+            state.Bind(newRun, continued);
 
             if (continueButton != null)
             {
                 continueButton.onClick.RemoveListener(PressContinue);
                 continueButton.onClick.AddListener(PressContinue);
-            }
-            if (playAgainButton != null)
-            {
-                playAgainButton.onClick.RemoveListener(PressPlayAgain);
-                playAgainButton.onClick.AddListener(PressPlayAgain);
             }
         }
 
@@ -105,7 +96,7 @@ namespace GoodEnoughRepairs
             DayView day = FindFirstObjectByType<DayView>(FindObjectsInactive.Include);
             if (day != null) day.Bind(own);
 
-            Bind(own, null, null);
+            Bind(own, null);
             RunResult started = own.StartDay();
             if (!started.Success) throw new InvalidOperationException("The sample run could not start its day.");
             if (!IsOpen) throw new InvalidOperationException("The day summary did not open for the sample day.");
@@ -129,7 +120,6 @@ namespace GoodEnoughRepairs
             if (panelRoot != null && panelRoot.activeSelf != open) panelRoot.SetActive(open);
             if (clickBlocker != null && clickBlocker.activeSelf != open) clickBlocker.SetActive(open);
             if (continueButton != null) continueButton.gameObject.SetActive(open && state.ShowsContinue);
-            if (playAgainButton != null) playAgainButton.gameObject.SetActive(open && state.ShowsPlayAgain);
             if (noteText != null) noteText.gameObject.SetActive(open && !state.IsRunOver);
 
             DaySummary shown = state.Shown;
@@ -149,12 +139,6 @@ namespace GoodEnoughRepairs
         public void PressContinue()
         {
             state.PressContinue();
-        }
-
-        /// <summary>The Play again button.</summary>
-        public void PressPlayAgain()
-        {
-            state.PressPlayAgain();
         }
     }
 }

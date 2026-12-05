@@ -278,7 +278,7 @@ namespace GoodEnoughRepairs.Tests
             SummaryPanelState view = new SummaryPanelState();
             ContentData content = RealContent();
             Run run = Make(100000, 120, 50, 1, 17);
-            view.Bind(run, null, null);
+            view.Bind(run, null);
 
             for (int d = 1; d <= 3; d++)
             {
@@ -295,7 +295,7 @@ namespace GoodEnoughRepairs.Tests
         {
             SummaryPanelState view = new SummaryPanelState();
             Run run = Make(100000, 120, 50, 1, 18);
-            view.Bind(run, null, null);
+            view.Bind(run, null);
             Assert.AreEqual("", view.TitleText(RealContent()));
         }
 
@@ -304,7 +304,7 @@ namespace GoodEnoughRepairs.Tests
         {
             SummaryPanelState view = new SummaryPanelState();
             Run run = Make(100000, 120, 50, 1, 5);
-            view.Bind(run, null, null);
+            view.Bind(run, null);
             run.StartDay();
             Assert.IsFalse(view.IsOpen);
         }
@@ -314,13 +314,12 @@ namespace GoodEnoughRepairs.Tests
         {
             SummaryPanelState view = new SummaryPanelState();
             Run run = Make(100000, 120, 50, 1, 6);
-            view.Bind(run, null, null);
+            view.Bind(run, null);
             run.StartDay();
             run.Release(run.Bays.Ships[0]);
 
             Assert.IsTrue(view.IsOpen);
             Assert.IsTrue(view.ShowsContinue);
-            Assert.IsFalse(view.ShowsPlayAgain);
             Assert.IsFalse(view.IsRunOver);
             Assert.AreEqual("summary_day_title", view.TitleKey);
             Assert.AreEqual(run.LastSummary.Earned, view.Shown.Earned);
@@ -335,7 +334,7 @@ namespace GoodEnoughRepairs.Tests
             SummaryPanelState view = new SummaryPanelState();
             Run run = Make(100000, 120, 50, 1, 7);
             int continued = 0;
-            view.Bind(run, () => continued++, null);
+            view.Bind(run, () => continued++);
             run.StartDay();
             run.Release(run.Bays.Ships[0]);
 
@@ -348,36 +347,39 @@ namespace GoodEnoughRepairs.Tests
         }
 
         [Test]
-        public void BankruptcySaysRunOverAndOffersPlayAgain()
+        public void BankruptcyKeepsTheDaySummaryAndContinueOpensTheRunEnd()
         {
             SummaryPanelState view = new SummaryPanelState();
             Run run = Make(0, 120, 250, 1, 8);
-            int again = 0;
-            view.Bind(run, null, () => again++);
+            int continued = 0;
+            RunEndSummary opened = null;
+            run.RunEndOpened += s => opened = s;
+            view.Bind(run, () => continued++);
             run.StartDay();
             run.Release(run.Bays.Ships[0]);
 
             Assert.IsTrue(run.IsOver);
             Assert.IsTrue(view.IsOpen);
             Assert.IsTrue(view.IsRunOver);
-            Assert.IsFalse(view.ShowsContinue);
-            Assert.IsTrue(view.ShowsPlayAgain);
-            Assert.AreEqual("run_end_title_bankrupt", view.TitleKey);
+            Assert.IsTrue(view.ShowsContinue);
+            Assert.AreEqual("summary_day_title", view.TitleKey);
+            Assert.IsNull(opened);
 
-            Assert.IsFalse(view.PressContinue());
-            Assert.IsTrue(view.IsOpen);
-
-            Assert.IsTrue(view.PressPlayAgain());
+            Assert.IsTrue(view.PressContinue());
             Assert.IsFalse(view.IsOpen);
-            Assert.AreEqual(1, again);
+            Assert.AreEqual(0, continued);
+            Assert.IsNotNull(opened);
+            Assert.AreEqual(RunOutcome.Bankrupt, opened.Outcome);
         }
 
         [Test]
-        public void DaySevenEndsTheRunWithTheWinTitle()
+        public void DaySevenEndsTheRunAndContinueOpensTheWinRunEnd()
         {
             SummaryPanelState view = new SummaryPanelState();
             Run run = Make(100000, 120, 50, 1, 9);
-            view.Bind(run, null, null);
+            RunEndSummary opened = null;
+            run.RunEndOpened += s => opened = s;
+            view.Bind(run, null);
 
             for (int d = 1; d <= 7; d++)
             {
@@ -393,24 +395,12 @@ namespace GoodEnoughRepairs.Tests
             Assert.IsTrue(run.IsOver);
             Assert.AreEqual(RunOutcome.Won, run.Outcome);
             Assert.IsTrue(view.IsRunOver);
-            Assert.IsTrue(view.ShowsPlayAgain);
-            Assert.IsFalse(view.ShowsContinue);
-            Assert.AreEqual("run_end_title_win", view.TitleKey);
-        }
+            Assert.IsTrue(view.ShowsContinue);
+            Assert.AreEqual("summary_day_title", view.TitleKey);
 
-        [Test]
-        public void PlayAgainIsRefusedWhileTheRunGoesOn()
-        {
-            SummaryPanelState view = new SummaryPanelState();
-            Run run = Make(100000, 120, 50, 1, 10);
-            int again = 0;
-            view.Bind(run, null, () => again++);
-            run.StartDay();
-            run.Release(run.Bays.Ships[0]);
-
-            Assert.IsFalse(view.PressPlayAgain());
-            Assert.AreEqual(0, again);
-            Assert.IsTrue(view.IsOpen);
+            Assert.IsTrue(view.PressContinue());
+            Assert.IsNotNull(opened);
+            Assert.AreEqual(RunOutcome.Won, opened.Outcome);
         }
 
         [Test]

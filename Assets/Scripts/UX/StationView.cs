@@ -12,7 +12,7 @@ namespace GoodEnoughRepairs
     ///
     /// A day begins only when Start is pressed on the day start screen: before it,
     /// no upkeep is charged and no ship docks. The screen opens before day 1, after
-    /// Continue and after Play again.
+    /// Continue and after Play again (on the run end screen).
     ///
     /// Each bay's ship view (a ShipInBay instance) already sits at its bay's
     /// anchor with the anchor's scale, placed by the builder. This view never
@@ -82,6 +82,12 @@ namespace GoodEnoughRepairs
 
         /// <summary>Optional end-of-day summary prefab instance.</summary>
         public DaySummaryView summaryView;
+
+        /// <summary>
+        /// Optional run end screen prefab instance. It opens after the last day's
+        /// summary and starts a new run with its Play again button.
+        /// </summary>
+        public RunEndView runEndView;
 
         /// <summary>
         /// Optional fallback hint box prefab instance. It shows the mechanic's hint
@@ -164,7 +170,8 @@ namespace GoodEnoughRepairs
             }
             if (creditsView != null) creditsView.Bind(newRun);
             if (dayView != null) dayView.Bind(newRun);
-            if (summaryView != null) summaryView.Bind(newRun, OnContinued, OnPlayAgain);
+            if (summaryView != null) summaryView.Bind(newRun, OnContinued);
+            if (runEndView != null) runEndView.Bind(newRun, OnPlayAgain);
             if (hintView != null) hintView.Bind(newRun, inventoryView);
 
             ShowRun(newRun, surplusMargin);
@@ -212,6 +219,7 @@ namespace GoodEnoughRepairs
             run.Commands.PartBought -= OnPartBought;
             if (hintView != null) hintView.Unbind();
             if (dayStartView != null) dayStartView.Unbind();
+            if (runEndView != null) runEndView.Unbind();
             run = null;
         }
 

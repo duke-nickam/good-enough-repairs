@@ -2,20 +2,30 @@
  * BUILDER IN PLACE CHECK
  *
  * Batch-mode check that PrefabSpecBuilder updates an existing prefab in place.
- * It never touches the real specs, prefabs or scenes. It works on a copy of
- * Assets/Prefabs/UX/ship_in_bay.spec.json that is written to a temp folder outside the
- * project, with its own prefab in Assets/GerBuilderCheckTemp (no scene block). Both are
- * deleted at the end.
+ * It never touches the real specs, prefabs or scenes. It works on a copy of a spec
+ * (by default Assets/Prefabs/UX/ship_in_bay.spec.json) that is written to a temp
+ * folder outside the project, with its own prefab in Assets/GerBuilderCheckTemp (no
+ * scene block). Both are deleted at the end.
  *
  * HOW TO RUN
  *   Unity -batchmode -projectPath <project> -quit
  *     -executeMethod GoodEnoughRepairs.EditorTools.BuilderInPlaceCheck.Run
+ *     [-builderCheckSpec <spec path under the project>]
+ *   Without -builderCheckSpec the spec is Assets/Prefabs/UX/ship_in_bay.spec.json.
+ *
+ * WHICH OBJECTS ARE USED
+ *   Changed object (scaleX gets +0.5): "Body" when the spec has it with no
+ *   components, else the first object with no components that has a sprite, else
+ *   the first object with no components.
+ *   Removed object: "PartLabelBack_Engine" when the spec has it, else the last
+ *   object with no components that is not a parent or a link end.
+ *   Added object: "InPlaceAdded", under the root.
+ *   For ship_in_bay.spec.json this is Body / PartLabelBack_Engine, as before.
  *
  * STEPS
  *   A. Build the copy (the prefab is made from scratch). Take a snapshot.
- *   B. Change one property (Body scaleX), build again. Snapshot.
- *   C. Remove one object (PartLabelBack_Engine) and add one (InPlaceAdded), build again.
- *      Snapshot.
+ *   B. Change one property (scaleX of the changed object), build again. Snapshot.
+ *   C. Remove one object and add one, build again. Snapshot.
  *   A snapshot records, for every object of the prefab asset (found by name path):
  *   the GlobalObjectId of the object and of each component, and the value of every
  *   serialized property of each component (object references as name paths).
@@ -38,17 +48,22 @@ namespace GoodEnoughRepairs.EditorTools
 {
     public static class BuilderInPlaceCheck
     {
-        private const string SpecPath = "Assets/Prefabs/UX/ship_in_bay.spec.json";
+        private const string DefaultSpecPath = "Assets/Prefabs/UX/ship_in_bay.spec.json";
+        private const string SpecArg = "-builderCheckSpec";
         private const string TempFolder = "Assets/GerBuilderCheckTemp";
         private const string TempPrefab = TempFolder + "/InPlaceCheck.prefab";
-        private const string ChangedObject = "Body";
-        private const string ChangedKey = "Body|Transform#0|m_LocalScale";
-        private const string RemovedObject = "PartLabelBack_Engine";
+        private const string PreferredChanged = "Body";
+        private const string PreferredRemoved = "PartLabelBack_Engine";
         private const string AddedObject = "InPlaceAdded";
         private const string RootLabel = "<root>";
         private const float ScaleStep = 0.5f;
 
         private static bool failed;
+        private static string specPath = DefaultSpecPath;
+        private static string changedObject = "";
+        private static string changedKey = "";
+        private static string removedObject = "";
+        private static string removedPath = "";
 
         private sealed class Snapshot
         {
@@ -59,17 +74,28 @@ namespace GoodEnoughRepairs.EditorTools
             public string Guid;
         }
 
+        private static string ReadSpecArg()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (args[i] == SpecArg) return args[i + 1].Replace('\\', '/');
+            }
+            return DefaultSpecPath;
+        }
+
         /// <summary>Batch entry method.</summary>
         public static void Run()
         {
             failed = false;
+            specPath = ReadSpecArg();
             string tempDir = Path.Combine(Path.GetTempPath(), "ger_inplace_" + Guid.NewGuid().ToString("N"));
             byte[] realBefore = null;
             try
             {
                 Directory.CreateDirectory(tempDir);
                 Debug.Log("TEMPDIR: " + tempDir);
-                realBefore = File.ReadAllBytes(SpecPath);
+                realBefore = File.ReadAllBytes(specPath);
                 Check(tempDir);
             }
             catch (Exception e)
@@ -90,7 +116,7 @@ namespace GoodEnoughRepairs.EditorTools
             bool same = false;
             try
             {
-                byte[] after = File.ReadAllBytes(SpecPath);
+                byte[] after = File.ReadAllBytes(specPath);
                 same = realBefore != null && after.Length == realBefore.Length;
                 for (int i = 0; same && i < after.Length; i++) same = after[i] == realBefore[i];
             }
@@ -136,19 +162,78 @@ namespace GoodEnoughRepairs.EditorTools
             return string.Join(",", items.ToArray());
         }
 
+        private static bool HasComponents(SpecObject o)
+        {
+            return o.components != null && o.components.Length > 0;
+        }
+
+        // Name path of an object from the root: "Name" or "Parent/Name".
+        private static string SpecPathOf(PrefabSpec spec, string name)
+        {
+            string path = name;
+            int guard = 0;
+            int i = IndexOf(spec, name);
+            while (i >= 0 && guard++ < 1000)
+            {
+                string parent = spec.objects[i].parent;
+                if (string.IsNullOrEmpty(parent)) break;
+                path = parent + "/" + path;
+                i = IndexOf(spec, parent);
+            }
+            return path;
+        }
+
+        private static void PickObjects(PrefabSpec spec)
+        {
+            int changeIndex = IndexOf(spec, PreferredChanged);
+            if (changeIndex >= 0 && HasComponents(spec.objects[changeIndex])) changeIndex = -1;
+            for (int i = 0; changeIndex < 0 && i < spec.objects.Length; i++)
+            {
+                SpecObject o = spec.objects[i];
+                if (o != null && !HasComponents(o) && !string.IsNullOrEmpty(o.sprite)) changeIndex = i;
+            }
+            for (int i = 0; changeIndex < 0 && i < spec.objects.Length; i++)
+            {
+                SpecObject o = spec.objects[i];
+                if (o != null && !HasComponents(o)) changeIndex = i;
+            }
+            if (changeIndex < 0)
+            {
+                throw new InvalidOperationException("the spec has no object without components to change");
+            }
+            changedObject = spec.objects[changeIndex].name;
+            changedKey = SpecPathOf(spec, changedObject) + "|Transform#0|m_LocalScale";
+
+            int removeIndex = IndexOf(spec, PreferredRemoved);
+            for (int i = spec.objects.Length - 1; removeIndex < 0 && i >= 0; i--)
+            {
+                SpecObject o = spec.objects[i];
+                if (o == null || HasComponents(o) || o.name == changedObject || IsUsed(spec, o.name)) continue;
+                removeIndex = i;
+            }
+            if (removeIndex < 0)
+            {
+                throw new InvalidOperationException("the spec has no object that can be removed (no component, not a parent, not a link end)");
+            }
+            removedObject = spec.objects[removeIndex].name;
+            if (removedObject == changedObject) throw new InvalidOperationException("the changed and the removed object are the same: " + removedObject);
+            if (IsUsed(spec, removedObject)) throw new InvalidOperationException(removedObject + " is a parent or a link end, pick another object");
+            removedPath = SpecPathOf(spec, removedObject);
+            if (IndexOf(spec, AddedObject) >= 0) throw new InvalidOperationException("the spec already has an object named " + AddedObject);
+        }
+
         private static void Check(string tempDir)
         {
-            PrefabSpec spec = JsonUtility.FromJson<PrefabSpec>(File.ReadAllText(SpecPath));
-            if (spec == null || spec.objects == null || spec.root == null) throw new InvalidOperationException("the real spec could not be read");
+            PrefabSpec spec = JsonUtility.FromJson<PrefabSpec>(File.ReadAllText(specPath));
+            if (spec == null || spec.objects == null || spec.root == null || spec.objects.Length == 0)
+            {
+                throw new InvalidOperationException("the real spec could not be read or has no objects: " + specPath);
+            }
             spec.prefabPath = TempPrefab;
             spec.scene = new SpecScene();
 
-            int changeIndex = IndexOf(spec, ChangedObject);
-            int removeIndex = IndexOf(spec, RemovedObject);
-            if (changeIndex < 0) throw new InvalidOperationException("the spec has no object " + ChangedObject);
-            if (removeIndex < 0) throw new InvalidOperationException("the spec has no object " + RemovedObject);
-            if (IsUsed(spec, RemovedObject)) throw new InvalidOperationException(RemovedObject + " is a parent or a link end, pick another object");
-            if (spec.sprites == null || spec.sprites.Length == 0) throw new InvalidOperationException("the spec has no sprites");
+            PickObjects(spec);
+            int changeIndex = IndexOf(spec, changedObject);
 
             CleanAssets();
             string file = Path.Combine(tempDir, "changed.spec.json");
@@ -174,7 +259,7 @@ namespace GoodEnoughRepairs.EditorTools
             HashSet<string> common = new HashSet<string>(a.Paths);
             common.IntersectWith(b.Paths);
             List<string> propDiffsB = PropDiffs(a, b, common);
-            string expectedChange = ChangedKey;
+            string expectedChange = changedKey;
             bool oneChange = propDiffsB.Count == 1 && propDiffsB[0].StartsWith(expectedChange + " ", StringComparison.Ordinal);
             Line("stage1 changed properties", propDiffsB.Count + " changed: " + Join(propDiffsB),
                 "1 changed: " + expectedChange, oneChange);
@@ -183,10 +268,10 @@ namespace GoodEnoughRepairs.EditorTools
 
             // C. one object removed, one added.
             List<SpecObject> list = new List<SpecObject>(spec.objects);
-            list.RemoveAt(IndexOf(spec, RemovedObject));
+            list.RemoveAt(IndexOf(spec, removedObject));
             SpecObject added = new SpecObject();
             added.name = AddedObject;
-            added.sprite = spec.sprites[0].key;
+            if (spec.sprites != null && spec.sprites.Length > 0) added.sprite = spec.sprites[0].key;
             added.sortingOrder = 1;
             added.posX = 0.5f;
             added.posY = 0.5f;
@@ -198,7 +283,7 @@ namespace GoodEnoughRepairs.EditorTools
             List<string> removedC = Missing(b.Paths, c.Paths);
             List<string> addedC = Missing(c.Paths, b.Paths);
             Line("stage2 added objects", Join(addedC), AddedObject, addedC.Count == 1 && addedC[0] == AddedObject);
-            Line("stage2 removed objects", Join(removedC), RemovedObject, removedC.Count == 1 && removedC[0] == RemovedObject);
+            Line("stage2 removed objects", Join(removedC), removedPath, removedC.Count == 1 && removedC[0] == removedPath);
 
             HashSet<string> commonC = new HashSet<string>(b.Paths);
             commonC.IntersectWith(c.Paths);
