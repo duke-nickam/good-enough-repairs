@@ -121,3 +121,15 @@ Assert.AreEqual(0, leftBay);
 
    **Update (designer, after the pilot, #70):** everything the player sees is a prefab built from a spec, never built in code at runtime. The Programmer writes the view scripts in `UX/` and the builder tool, and extends the tool when a spec needs something new. The Technical Artist writes the spec (`Assets/Prefabs/UX/<name>.spec.json`); a check runs the builder in Unity, which makes the prefab, places it in `Main.unity` and takes a screenshot for the UX Designer's review. Agents never write scene or prefab files by hand.
 2. **How bots run.** The bots live in the Unity project in `Scripts/Bots/`. Should they run as EditMode tests, or from a batch-mode menu command? Either works without a scene.
+
+## 9. Technology choices
+
+Use the component or API Unity currently recommends for the job. New work never adds a use of a legacy or deprecated one. Known legacy in this project, with what to use instead:
+
+| Legacy | Use instead |
+|---|---|
+| TextMesh | TextMeshPro (the MeshRenderer component, not the Canvas one) |
+| OnGUI / IMGUI for game UI | uGUI (IMGUI stays fine for editor tools) |
+| The old Input Manager | The Input System |
+
+Existing legacy use is debt: it is listed here and not extended, and it is migrated when a request asks for it. When a choice is not obvious, the design note names the component and why.

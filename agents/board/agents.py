@@ -161,7 +161,8 @@ Decisions: <choices that change the game, e.g. an edge case the GDD does not men
 make by docs/crew/ and are not listed>
 Files: <the files you will write; if the task cannot be done without a file the card does not list, name it
 and say why in one line, e.g. "also StationView.cs: it creates the shared inventory". Name an existing file by its
-exact path, only after you have read it; write "(new)" after a file that does not exist yet. Never guess a name>
+exact path, only after you have read it; write "(new)" after a file that does not exist yet. Never guess a name.
+Name any Unity component or API you add, and confirm it is not legacy (technical design, Technology choices)>
 Questions: <numbered, only about the game, or "none">
 Keep it short: half a page at most."""
 
@@ -194,7 +195,8 @@ see.
 repeat: true when you reject for the same main problem as the last rejection in "Earlier in this task".
 outside: true when the main problem can only be fixed in files outside this task's Files (another agent's code, a
 tool, a view script): the agent cannot fix it, so the Director plans the missing piece instead of a new attempt.
-Reject only for real problems: a broken acceptance criterion, a GDD contradiction, a failed check, wrong format.
+Reject only for real problems: a broken acceptance criterion, a GDD contradiction, a failed check, wrong format,
+or a new use of a legacy or deprecated Unity API (technical design, Technology choices).
 Taste alone is not a reason to reject; mention it as an issue on an approval. At most 6 issues.
 The check results above come from the runner, which ran the checks on exactly the files shown: take them as given.
 Never reject because the agent did not run or report a check itself."""
