@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using GoodEnoughRepairs.EditorTools;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace GoodEnoughRepairs.Tests
@@ -10,6 +11,8 @@ namespace GoodEnoughRepairs.Tests
     /// <summary>Tests of the generic rules of the prefab builder.</summary>
     public sealed class GenericBuilderTests
     {
+        private const string LinkTestPrefab = "Assets/__GenericBuilderLinkTest.prefab";
+
         private sealed class SampleDouble : ISampleView
         {
             public readonly List<string> Log;
@@ -58,6 +61,10 @@ namespace GoodEnoughRepairs.Tests
                 if (made[i] != null) UnityEngine.Object.DestroyImmediate(made[i]);
             }
             made.Clear();
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(LinkTestPrefab) != null)
+            {
+                AssetDatabase.DeleteAsset(LinkTestPrefab);
+            }
         }
 
         // ---- components found by type name
@@ -121,6 +128,79 @@ namespace GoodEnoughRepairs.Tests
             PrefabSpecBuilder.ApplyComponentList(go, o, "t");
             Assert.IsNotNull(go.GetComponent<SpriteRenderer>());
             Assert.IsNull(go.GetComponent<CreditsView>());
+        }
+
+        // ---- a link can point at a prefab file
+
+        [Test]
+        public void Link_TargetPrefab_PointsAtThePrefabFile()
+        {
+            GameObject source = new GameObject("LinkTarget");
+            try
+            {
+                PrefabUtility.SaveAsPrefabAsset(source, LinkTestPrefab);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+            GameObject loaded = AssetDatabase.LoadAssetAtPath<GameObject>(LinkTestPrefab);
+            Assert.IsNotNull(loaded);
+
+            GameObject owner = Make("Owner");
+            PartSpawner holder = owner.AddComponent<PartSpawner>();
+            Dictionary<string, GameObject> map = new Dictionary<string, GameObject>();
+            map["Owner"] = owner;
+
+            SpecLink link = new SpecLink();
+            link.owner = "Owner";
+            link.component = "PartSpawner";
+            link.field = "partPrefab";
+            link.index = -1;
+            link.targetPrefab = LinkTestPrefab;
+            link.targetType = "GameObject";
+
+            PrefabSpecBuilder.ApplyLink(link, map, "t");
+
+            Assert.AreEqual(loaded, holder.partPrefab);
+            Assert.IsTrue(EditorUtility.IsPersistent(holder.partPrefab), "the field holds the prefab asset");
+
+            // Linking again changes nothing.
+            PrefabSpecBuilder.ApplyLink(link, map, "t");
+            Assert.AreEqual(loaded, holder.partPrefab);
+        }
+
+        [Test]
+        public void Link_TargetPrefab_MissingFileOrBadPath_Throws()
+        {
+            GameObject owner = Make("Owner");
+            owner.AddComponent<PartSpawner>();
+            Dictionary<string, GameObject> map = new Dictionary<string, GameObject>();
+            map["Owner"] = owner;
+
+            SpecLink link = new SpecLink();
+            link.owner = "Owner";
+            link.component = "PartSpawner";
+            link.field = "partPrefab";
+            link.index = -1;
+            link.targetType = "GameObject";
+
+            link.targetPrefab = "Assets/__NoSuchPrefabAnywhere.prefab";
+            Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.ApplyLink(link, map, "t"));
+
+            link.targetPrefab = "Assets/NotAPrefab.png";
+            Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.ApplyLink(link, map, "t"));
+        }
+
+        [Test]
+        public void SpecFile_TargetPrefabIsReadFromJson()
+        {
+            string json = "{\"prefabPath\":\"Assets/X.prefab\",\"root\":{\"name\":\"X\"}," +
+                "\"links\":[{\"owner\":\"X\",\"component\":\"C\",\"field\":\"f\",\"index\":-1," +
+                "\"targetPrefab\":\"Assets/Y.prefab\",\"targetType\":\"GameObject\"}]}";
+            PrefabSpec spec = JsonUtility.FromJson<PrefabSpec>(json);
+            Assert.AreEqual("Assets/Y.prefab", spec.links[0].targetPrefab);
+            Assert.AreEqual("GameObject", spec.links[0].targetType);
         }
 
         // ---- TextMeshPro text from a spec
@@ -370,7 +450,8 @@ namespace GoodEnoughRepairs.Tests
             string[] banned =
             {
                 "ShipView", "InventoryView", "WarningView", "CreditsView", "DayView", "DaySummaryView",
-                "StationView", "HintView", "bay1View", "bay2View", "bay3View"
+                "StationView", "HintView", "PartView", "PartSpawner", "PartLabelView",
+                "bay1View", "bay2View", "bay3View", "partPrefab"
             };
             for (int i = 0; i < banned.Length; i++)
             {

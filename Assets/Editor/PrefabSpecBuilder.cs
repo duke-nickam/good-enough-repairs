@@ -131,7 +131,8 @@
  *                      (TextMesh and TextMeshPro)
  *       textColor      color of the text (same rules as "color")
  *       textAlign      "left", "center" or "right". Empty means "center".
- *   links[]       sets a reference field on a component to another object:
+ *   links[]       sets a reference field on a component to another object, or
+ *                 to a prefab file:
  *       owner          name of the object that holds the component
  *       component      type name of the component ("Transform" is the transform)
  *       field          the serialized field name
@@ -139,11 +140,18 @@
  *                      more for an element of an array field (it grows if needed)
  *       subField       optional, only with index 0 or more, for arrays of small
  *                      records: the field inside the record
- *       target         name of the object to point at
+ *       target         name of the object to point at (not used with targetPrefab)
+ *       targetPrefab   optional. Path of a prefab file under Assets/ (ending in
+ *                      ".prefab") to point at instead of an object of this spec.
+ *                      The field then holds the prefab asset itself (for a field of
+ *                      type GameObject) or a component on the prefab's root.
+ *                      A missing prefab file stops the build, so the prefab must be
+ *                      built first (specs are built in path order).
  *       targetType     what to point at on the target: "GameObject", "Transform",
  *                      "SpriteRenderer", "TextKeyView", "Button" or the type name
  *                      of any other component (for example "TextMesh" or
- *                      "TextMeshPro")
+ *                      "TextMeshPro"). With targetPrefab, empty means the prefab's
+ *                      GameObject.
  *   scene         optional. Leave it out to only build the prefab.
  *       path           scene file. It must exist.
  *       station_component  type name of the station component: the component in
@@ -298,6 +306,7 @@ namespace GoodEnoughRepairs.EditorTools
         public int index;
         public string subField;
         public string target;
+        public string targetPrefab;
         public string targetType;
     }
 
@@ -1486,6 +1495,25 @@ namespace GoodEnoughRepairs.EditorTools
             return c;
         }
 
+        /// <summary>
+        /// Loads the prefab file a link points at (targetPrefab) and gives what the
+        /// link should hold: the prefab's GameObject (targetType empty or
+        /// "GameObject") or a component on the prefab's root (see GetTargetByType).
+        /// A path that is not a .prefab file, or a prefab that cannot be loaded,
+        /// stops the build.
+        /// </summary>
+        public static UnityEngine.Object ResolvePrefabTarget(string prefabPath, string targetType, string specPath)
+        {
+            if (string.IsNullOrEmpty(prefabPath) || !prefabPath.EndsWith(".prefab", StringComparison.Ordinal))
+            {
+                throw Fail(specPath, "link targetPrefab must be a path ending with .prefab: " + prefabPath);
+            }
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+            if (prefab == null) throw Fail(specPath, "link targetPrefab was not found: " + prefabPath);
+            if (string.IsNullOrEmpty(targetType)) return prefab;
+            return GetTargetByType(prefab, targetType, specPath);
+        }
+
         // Builds a whole prefab content from scratch (the prefab does not exist yet).
         private static GameObject MakePrefabContent(PrefabSpec spec, Dictionary<string, Sprite> sprites,
             string specPath)
@@ -1752,22 +1780,36 @@ namespace GoodEnoughRepairs.EditorTools
             }
         }
 
-        private static void ApplyLink(SpecLink link, Dictionary<string, GameObject> map, string specPath)
+        /// <summary>
+        /// Sets one link of a spec. The owner is looked up in the map of objects of
+        /// the spec. The value is an object of the spec (target) or a prefab file
+        /// (targetPrefab). The field is set only when it differs. Public for tests.
+        /// </summary>
+        public static void ApplyLink(SpecLink link, Dictionary<string, GameObject> map, string specPath)
         {
             GameObject owner;
-            GameObject target;
             if (string.IsNullOrEmpty(link.owner) || !map.TryGetValue(link.owner, out owner))
             {
                 throw Fail(specPath, "link owner not found: " + link.owner);
             }
-            if (string.IsNullOrEmpty(link.target) || !map.TryGetValue(link.target, out target))
+
+            UnityEngine.Object value;
+            if (!string.IsNullOrEmpty(link.targetPrefab))
             {
-                throw Fail(specPath, "link target not found: " + link.target);
+                value = ResolvePrefabTarget(link.targetPrefab, link.targetType, specPath);
+            }
+            else
+            {
+                GameObject target;
+                if (string.IsNullOrEmpty(link.target) || !map.TryGetValue(link.target, out target))
+                {
+                    throw Fail(specPath, "link target not found: " + link.target);
+                }
+                value = GetTargetByType(target, link.targetType, specPath);
             }
             if (string.IsNullOrEmpty(link.field)) throw Fail(specPath, "a link has no field");
 
             Component component = GetComponentByName(owner, link.component, specPath);
-            UnityEngine.Object value = GetTargetByType(target, link.targetType, specPath);
 
             SerializedObject so = new SerializedObject(component);
             SerializedProperty prop = so.FindProperty(link.field);
