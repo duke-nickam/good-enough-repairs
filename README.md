@@ -26,3 +26,5 @@ You are the only mechanic on a space repair station. Damaged fighters and freigh
 ## About
 
 Made by Nikola Bulog for the ELVTR AI Game Development course, in Unity 6 (URP 2D), built for WebGL. The game was built by a crew of AI agents (Director, Programmer, Lead Programmer, Technical Artist, QA Automation Engineer, UX Designer, Economy Balancer) on a GitHub board, with the designer approving, playing and merging. How that works: [`docs/how-it-was-built.md`](docs/how-it-was-built.md). Game design: [the GDD](docs/Good%20Enough%20Repairs%20-%20GDD.md).
+
+Ship designs based on Luka Tilinger's art from the game jam version of Good Enough Repairs. Ships and station backdrop generated with Leonardo.Ai; docking pad drawn by Claude.
