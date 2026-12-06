@@ -18,7 +18,7 @@
  *
  * MEASUREMENTS
  *   1. For each of bays 1, 2 and 3, one line: the center of the ship's content bounds
- *      (body and bars, ShipView.TryGetContentBounds) against the center of that bay's
+ *      (body and slot areas, ShipView.TryGetContentBounds) against the center of that bay's
  *      screen rectangle in the spec (scene.bays, or the single scene rectangle as bay 1).
  *      A bay the spec does not place is a FAIL (missing).
  *   1b. For a bay that names an anchor (scene.bays[].anchor), two lines instead:
@@ -30,9 +30,12 @@
  *      Station.prefab instance of the scene, found by its source prefab wherever it
  *      sits (PrefabSpecBuilder.FindPrefabInstance), the same way the builder does.
  *   2. For bay 1: the first sample part of each band (red, green, blue), judged with
- *      BarBand against the sample ship's required level: the fill ratio (fill width /
- *      track width) against condition / 100, within the tolerance in pixels, and the
- *      fill color against the band's color.
+ *      BarBand against the sample ship's required level. The bar fill is read from the
+ *      Part object the PartSpawner makes for that slot (ShipView.PartViewAt, then
+ *      PartView.barFill). Two lines: the fill ratio (fill width / full bar width)
+ *      against condition / 100, within the tolerance in pixels, and the fill color
+ *      against the band's color. The full bar width is the fill sprite's width at the
+ *      Part prefab's full bar scale (PartView.barFill X scale at start is 100%).
  *
  * Where values come from: rectangles, anchors and sample conditions from the spec, the
  * required level from the generated ship. The balance is read from Assets/GameData/balance.json.
@@ -211,6 +214,8 @@ namespace GoodEnoughRepairs.EditorTools
                 GameObject stationInstance = PrefabSpecBuilder.FindPrefabInstance(
                     PrefabSpecBuilder.StationPrefabPath, out stationCount);
 
+                PartSpawner spawner = UnityEngine.Object.FindFirstObjectByType<PartSpawner>(FindObjectsInactive.Include);
+
                 ShipView[] views = UnityEngine.Object.FindObjectsByType<ShipView>(
                     FindObjectsInactive.Include, FindObjectsSortMode.None);
                 for (int bay = 1; bay <= placements.Length; bay++)
@@ -239,7 +244,7 @@ namespace GoodEnoughRepairs.EditorTools
                         }
                     }
 
-                    MeasureView(sc, view, cam, balance, bay, p.Rect, anchor);
+                    MeasureView(sc, view, cam, balance, bay, p.Rect, anchor, spawner);
                 }
             }
             finally
@@ -249,7 +254,7 @@ namespace GoodEnoughRepairs.EditorTools
         }
 
         private static void MeasureView(SpecScene sc, ShipView view, Camera cam, BalanceData balance, int bay,
-            Rect rect, Transform anchor)
+            Rect rect, Transform anchor, PartSpawner spawner)
         {
             int margin = BarBand.SurplusMargin(balance.requiredFighterPercent, balance.requiredFreighterPercent);
             Ship ship = ShipFactory.Create(balance, balance.days[0], new System.Random(bay));
@@ -269,6 +274,9 @@ namespace GoodEnoughRepairs.EditorTools
                 }
             }
             view.Show(ship, margin, overrides);
+
+            // The Part objects are made by the spawner: bring them in line now.
+            if (spawner != null) spawner.Reconcile();
 
             // 1. Ship center against this bay's center (or its anchor).
             Bounds bounds;
@@ -303,6 +311,17 @@ namespace GoodEnoughRepairs.EditorTools
 
             if (bay != 1) return;
 
+            // The full bar scale comes from the Part prefab (its X scale at start is 100%).
+            float fullLocalX = 0f;
+            if (spawner != null && spawner.partPrefab != null)
+            {
+                PartView prefabView = spawner.partPrefab.GetComponent<PartView>();
+                if (prefabView != null && prefabView.barFill != null)
+                {
+                    fullLocalX = Mathf.Abs(prefabView.barFill.transform.localScale.x);
+                }
+            }
+
             // 2. One bar per band, from the spec's sample conditions (bay 1).
             BarBandKind[] bands = { BarBandKind.Red, BarBandKind.Green, BarBandKind.Blue };
             string[] names = { "red", "green", "blue" };
@@ -328,16 +347,23 @@ namespace GoodEnoughRepairs.EditorTools
                 if (pick == null) { Missing(names[b] + " bar", "no sample condition in this band"); continue; }
 
                 string label = names[b] + " bar " + pick.part;
-                SpriteRenderer fill = view.barFills != null && pickIndex < view.barFills.Length
-                    ? view.barFills[pickIndex] : null;
-                if (fill == null) { Missing(label, "bar fill"); continue; }
+                if (spawner == null) { Missing(label, "PartSpawner in " + sc.path); continue; }
+                if (spawner.partPrefab == null) { Missing(label, "PartSpawner.partPrefab"); continue; }
 
-                Transform trackT = view.transform.Find("BarTrack_" + pick.part);
-                SpriteRenderer track = trackT == null ? null : trackT.GetComponent<SpriteRenderer>();
-                if (track == null) { Missing(label, "BarTrack_" + pick.part); continue; }
+                PartView part = view.PartViewAt(pickIndex);
+                if (part == null) { Missing(label, "Part object in the slot"); continue; }
+                SpriteRenderer fill = part.barFill;
+                if (fill == null || fill.sprite == null) { Missing(label, "bar fill"); continue; }
+                if (fullLocalX <= 0f) { Missing(label, "full bar scale of the Part prefab"); continue; }
 
-                float fullPx = WidthPx(cam, track.bounds, sc.refWidth, sc.refHeight);
-                float fillPx = WidthPx(cam, fill.bounds, sc.refWidth, sc.refHeight);
+                Transform parent = fill.transform.parent;
+                float parentScaleX = parent == null ? 1f : Mathf.Abs(parent.lossyScale.x);
+                Bounds fb = fill.bounds;
+                float fullWorld = fill.sprite.bounds.size.x * fullLocalX * parentScaleX;
+                Bounds fullBounds = new Bounds(fb.center, new Vector3(fullWorld, fb.size.y, fb.size.z));
+
+                float fullPx = WidthPx(cam, fullBounds, sc.refWidth, sc.refHeight);
+                float fillPx = WidthPx(cam, fb, sc.refWidth, sc.refHeight);
                 float expectedRatio = pick.condition / (float)Part.MaxCondition;
                 float measuredRatio = fullPx > 0f ? fillPx / fullPx : 0f;
                 bool fillOk = fullPx > 0f && Mathf.Abs(fillPx - expectedRatio * fullPx) <= TolerancePx;

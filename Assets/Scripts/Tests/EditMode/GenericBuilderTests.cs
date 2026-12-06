@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using GoodEnoughRepairs.EditorTools;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace GoodEnoughRepairs.Tests
@@ -10,6 +11,8 @@ namespace GoodEnoughRepairs.Tests
     /// <summary>Tests of the generic rules of the prefab builder.</summary>
     public sealed class GenericBuilderTests
     {
+        private const string LinkTestPrefab = "Assets/__GenericBuilderLinkTest.prefab";
+
         private sealed class SampleDouble : ISampleView
         {
             public readonly List<string> Log;
@@ -42,6 +45,7 @@ namespace GoodEnoughRepairs.Tests
         }
 
         private readonly List<GameObject> made = new List<GameObject>();
+        private readonly List<string> tempDirs = new List<string>();
 
         private GameObject Make(string name)
         {
@@ -58,6 +62,129 @@ namespace GoodEnoughRepairs.Tests
                 if (made[i] != null) UnityEngine.Object.DestroyImmediate(made[i]);
             }
             made.Clear();
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(LinkTestPrefab) != null)
+            {
+                AssetDatabase.DeleteAsset(LinkTestPrefab);
+            }
+            for (int i = 0; i < tempDirs.Count; i++)
+            {
+                if (Directory.Exists(tempDirs[i])) Directory.Delete(tempDirs[i], true);
+            }
+            tempDirs.Clear();
+        }
+
+        // ---- build order of specs
+
+        private string MakeTempDir()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "ger_order_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            tempDirs.Add(dir);
+            return dir;
+        }
+
+        // Writes a minimal spec file: it makes prefabName and links to each prefab in links.
+        private static string WriteSpec(string dir, string fileName, string prefabName, params string[] links)
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            sb.Append("{\"prefabPath\":\"Assets/__Order/").Append(prefabName).Append(".prefab\",");
+            sb.Append("\"root\":{\"name\":\"").Append(prefabName).Append("\"},\"links\":[");
+            for (int i = 0; i < links.Length; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append("{\"owner\":\"").Append(prefabName).Append("\",\"component\":\"Transform\",");
+                sb.Append("\"field\":\"f\",\"index\":-1,\"targetPrefab\":\"Assets/__Order/")
+                    .Append(links[i]).Append(".prefab\",\"targetType\":\"GameObject\"}");
+            }
+            sb.Append("]}");
+            string path = Path.Combine(dir, fileName).Replace('\\', '/');
+            File.WriteAllText(path, sb.ToString());
+            return path;
+        }
+
+        [Test]
+        public void OrderSpecFiles_LinkedMakerComesFirst_EvenWhenItSortsLater()
+        {
+            string dir = MakeTempDir();
+            string a = WriteSpec(dir, "a.spec.json", "Needs", "Maker");
+            string b = WriteSpec(dir, "b.spec.json", "Maker");
+
+            string[] order = PrefabSpecBuilder.OrderSpecFiles(new[] { a, b });
+
+            Assert.AreEqual(new[] { b, a }, order);
+        }
+
+        [Test]
+        public void OrderSpecFiles_NoLinks_KeepsPathOrder()
+        {
+            string dir = MakeTempDir();
+            string c = WriteSpec(dir, "c.spec.json", "C");
+            string a = WriteSpec(dir, "a.spec.json", "A");
+            string b = WriteSpec(dir, "b.spec.json", "B");
+
+            string[] order = PrefabSpecBuilder.OrderSpecFiles(new[] { c, a, b });
+
+            Assert.AreEqual(new[] { a, b, c }, order);
+        }
+
+        [Test]
+        public void OrderSpecFiles_MakerIsPulledOnlyAsFarAsNeeded()
+        {
+            string dir = MakeTempDir();
+            string a = WriteSpec(dir, "a.spec.json", "A", "D");
+            string b = WriteSpec(dir, "b.spec.json", "B");
+            string c = WriteSpec(dir, "c.spec.json", "C");
+            string d = WriteSpec(dir, "d.spec.json", "D");
+
+            string[] order = PrefabSpecBuilder.OrderSpecFiles(new[] { a, b, c, d });
+
+            Assert.AreEqual(new[] { d, a, b, c }, order);
+        }
+
+        [Test]
+        public void OrderSpecFiles_LinkToPrefabNoSpecMakes_IsLeftToTheBuild()
+        {
+            string dir = MakeTempDir();
+            string a = WriteSpec(dir, "a.spec.json", "A", "NobodyMakesThis");
+
+            string[] order = PrefabSpecBuilder.OrderSpecFiles(new[] { a });
+
+            Assert.AreEqual(new[] { a }, order);
+        }
+
+        [Test]
+        public void OrderSpecFiles_LinkLoop_IsRefusedWithTheLoopInTheMessage()
+        {
+            string dir = MakeTempDir();
+            string a = WriteSpec(dir, "a.spec.json", "A", "B");
+            string b = WriteSpec(dir, "b.spec.json", "B", "A");
+
+            InvalidOperationException e = Assert.Throws<InvalidOperationException>(
+                () => PrefabSpecBuilder.OrderSpecFiles(new[] { a, b }));
+
+            StringAssert.Contains("loop", e.Message);
+            StringAssert.Contains(a, e.Message);
+            StringAssert.Contains(b, e.Message);
+            StringAssert.Contains(" -> ", e.Message);
+        }
+
+        [Test]
+        public void OrderSpecFiles_SpecLinkingToItsOwnPrefab_IsALoop()
+        {
+            string dir = MakeTempDir();
+            string a = WriteSpec(dir, "a.spec.json", "A", "A");
+
+            Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.OrderSpecFiles(new[] { a }));
+        }
+
+        [Test]
+        public void OrderSpecFiles_TwoSpecsMakingTheSamePrefab_IsRefused()
+        {
+            string dir = MakeTempDir();
+            string a = WriteSpec(dir, "a.spec.json", "Same");
+            string b = WriteSpec(dir, "b.spec.json", "Same");
+
+            Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.OrderSpecFiles(new[] { a, b }));
         }
 
         // ---- components found by type name
@@ -121,6 +248,79 @@ namespace GoodEnoughRepairs.Tests
             PrefabSpecBuilder.ApplyComponentList(go, o, "t");
             Assert.IsNotNull(go.GetComponent<SpriteRenderer>());
             Assert.IsNull(go.GetComponent<CreditsView>());
+        }
+
+        // ---- a link can point at a prefab file
+
+        [Test]
+        public void Link_TargetPrefab_PointsAtThePrefabFile()
+        {
+            GameObject source = new GameObject("LinkTarget");
+            try
+            {
+                PrefabUtility.SaveAsPrefabAsset(source, LinkTestPrefab);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(source);
+            }
+            GameObject loaded = AssetDatabase.LoadAssetAtPath<GameObject>(LinkTestPrefab);
+            Assert.IsNotNull(loaded);
+
+            GameObject owner = Make("Owner");
+            PartSpawner holder = owner.AddComponent<PartSpawner>();
+            Dictionary<string, GameObject> map = new Dictionary<string, GameObject>();
+            map["Owner"] = owner;
+
+            SpecLink link = new SpecLink();
+            link.owner = "Owner";
+            link.component = "PartSpawner";
+            link.field = "partPrefab";
+            link.index = -1;
+            link.targetPrefab = LinkTestPrefab;
+            link.targetType = "GameObject";
+
+            PrefabSpecBuilder.ApplyLink(link, map, "t");
+
+            Assert.AreEqual(loaded, holder.partPrefab);
+            Assert.IsTrue(EditorUtility.IsPersistent(holder.partPrefab), "the field holds the prefab asset");
+
+            // Linking again changes nothing.
+            PrefabSpecBuilder.ApplyLink(link, map, "t");
+            Assert.AreEqual(loaded, holder.partPrefab);
+        }
+
+        [Test]
+        public void Link_TargetPrefab_MissingFileOrBadPath_Throws()
+        {
+            GameObject owner = Make("Owner");
+            owner.AddComponent<PartSpawner>();
+            Dictionary<string, GameObject> map = new Dictionary<string, GameObject>();
+            map["Owner"] = owner;
+
+            SpecLink link = new SpecLink();
+            link.owner = "Owner";
+            link.component = "PartSpawner";
+            link.field = "partPrefab";
+            link.index = -1;
+            link.targetType = "GameObject";
+
+            link.targetPrefab = "Assets/__NoSuchPrefabAnywhere.prefab";
+            Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.ApplyLink(link, map, "t"));
+
+            link.targetPrefab = "Assets/NotAPrefab.png";
+            Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.ApplyLink(link, map, "t"));
+        }
+
+        [Test]
+        public void SpecFile_TargetPrefabIsReadFromJson()
+        {
+            string json = "{\"prefabPath\":\"Assets/X.prefab\",\"root\":{\"name\":\"X\"}," +
+                "\"links\":[{\"owner\":\"X\",\"component\":\"C\",\"field\":\"f\",\"index\":-1," +
+                "\"targetPrefab\":\"Assets/Y.prefab\",\"targetType\":\"GameObject\"}]}";
+            PrefabSpec spec = JsonUtility.FromJson<PrefabSpec>(json);
+            Assert.AreEqual("Assets/Y.prefab", spec.links[0].targetPrefab);
+            Assert.AreEqual("GameObject", spec.links[0].targetType);
         }
 
         // ---- TextMeshPro text from a spec
@@ -370,7 +570,8 @@ namespace GoodEnoughRepairs.Tests
             string[] banned =
             {
                 "ShipView", "InventoryView", "WarningView", "CreditsView", "DayView", "DaySummaryView",
-                "StationView", "HintView", "bay1View", "bay2View", "bay3View"
+                "StationView", "HintView", "PartView", "PartSpawner", "PartLabelView",
+                "bay1View", "bay2View", "bay3View", "partPrefab"
             };
             for (int i = 0; i < banned.Length; i++)
             {

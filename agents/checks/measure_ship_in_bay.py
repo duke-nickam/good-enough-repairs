@@ -12,7 +12,9 @@ MEASURE lines and the RESULT line from Unity's log, and any
 Produces screenshots: ship_in_bay.png
 
 The ship is measured against the Bay1 anchor (its position and its scale), not
-against a screen rectangle. The bar fill ratio and color checks stay.
+against a screen rectangle. The bar fill ratio and color checks stay: the bar
+fill is read from the Part object the PartSpawner makes for each sample part
+(PartView.barFill), not from the ship spec.
 
 Unity's executable path comes only from the UNITY_PATH environment variable.
 The log is written to a temp folder outside the project.

@@ -1,0 +1,14 @@
+{
+  "prefabPath": "Assets/Prefabs/UX/PartSpawner.prefab",
+  "root": { "name": "PartSpawner", "components": [ "PartSpawner" ] },
+  "links": [
+    { "owner": "PartSpawner", "component": "PartSpawner", "field": "partPrefab", "index": -1,
+      "targetPrefab": "Assets/Prefabs/UX/Part.prefab", "targetType": "GameObject" }
+  ],
+  "scene": {
+    "path": "Assets/Scenes/Main.unity",
+    "station_component": "StationView",
+    "stationField": "partSpawner",
+    "worldX": 0, "worldY": 0, "worldScale": 1
+  }
+}

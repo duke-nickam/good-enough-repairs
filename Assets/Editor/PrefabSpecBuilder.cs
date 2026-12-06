@@ -19,6 +19,17 @@
  *                                         The path may be a changed copy of a spec.
  *   PrefabSpecBuilder.Build(specPath)     the same as BuildSpecAt (kept for old callers)
  *
+ * BUILD ORDER (BuildAll)
+ *   Specs are taken in path order. Before a spec is built, the specs that make
+ *   the prefab files its links point at (targetPrefab) are built first. Each
+ *   spec is built once. A spec with no such link keeps its path position. The
+ *   order is found by OrderSpecFiles: a depth-first walk over the specs in path
+ *   order, where every spec first walks the makers of the prefabs it links to.
+ *   A link loop between specs stops the build and the message lists the loop.
+ *   Two specs that make the same prefab stop the build too. A link to a prefab
+ *   that no spec makes is allowed when the file exists, and stops the build
+ *   when the file is missing.
+ *
  * Game data (balance.json and content/ in Assets/GameData) is read as plain
  * files and parsed.
  *
@@ -131,7 +142,8 @@
  *                      (TextMesh and TextMeshPro)
  *       textColor      color of the text (same rules as "color")
  *       textAlign      "left", "center" or "right". Empty means "center".
- *   links[]       sets a reference field on a component to another object:
+ *   links[]       sets a reference field on a component to another object, or
+ *                 to a prefab file:
  *       owner          name of the object that holds the component
  *       component      type name of the component ("Transform" is the transform)
  *       field          the serialized field name
@@ -139,11 +151,19 @@
  *                      more for an element of an array field (it grows if needed)
  *       subField       optional, only with index 0 or more, for arrays of small
  *                      records: the field inside the record
- *       target         name of the object to point at
+ *       target         name of the object to point at (not used with targetPrefab)
+ *       targetPrefab   optional. Path of a prefab file under Assets/ (ending in
+ *                      ".prefab") to point at instead of an object of this spec.
+ *                      The field then holds the prefab asset itself (for a field of
+ *                      type GameObject) or a component on the prefab's root.
+ *                      When another spec makes that prefab, BuildAll builds that
+ *                      spec first (see BUILD ORDER). A missing prefab file stops
+ *                      the build.
  *       targetType     what to point at on the target: "GameObject", "Transform",
  *                      "SpriteRenderer", "TextKeyView", "Button" or the type name
  *                      of any other component (for example "TextMesh" or
- *                      "TextMeshPro")
+ *                      "TextMeshPro"). With targetPrefab, empty means the prefab's
+ *                      GameObject.
  *   scene         optional. Leave it out to only build the prefab.
  *       path           scene file. It must exist.
  *       station_component  type name of the station component: the component in
@@ -298,6 +318,7 @@ namespace GoodEnoughRepairs.EditorTools
         public int index;
         public string subField;
         public string target;
+        public string targetPrefab;
         public string targetType;
     }
 
@@ -476,17 +497,126 @@ namespace GoodEnoughRepairs.EditorTools
             return new ContentData(lines, briefs, parts, null, ui);
         }
 
-        /// <summary>Builds every *.spec.json under Assets/.</summary>
+        /// <summary>
+        /// Builds every *.spec.json under Assets/. A spec whose links point at a
+        /// prefab made by another spec is built after that spec (see BUILD ORDER in
+        /// the header comment). Other specs keep path order.
+        /// </summary>
         public static void BuildAll()
         {
             AssetDatabase.Refresh();
             string[] files = Directory.GetFiles("Assets", "*" + SpecSuffix, SearchOption.AllDirectories);
             if (files.Length == 0) throw new InvalidOperationException("No " + SpecSuffix + " files found under Assets.");
-            Array.Sort(files, StringComparer.Ordinal);
-            for (int i = 0; i < files.Length; i++)
+            for (int i = 0; i < files.Length; i++) files[i] = files[i].Replace('\\', '/');
+            string[] ordered = OrderSpecFiles(files);
+            for (int i = 0; i < ordered.Length; i++)
             {
-                BuildSpecAt(files[i].Replace('\\', '/'));
+                BuildSpecAt(ordered[i]);
             }
+        }
+
+        private static string NormalizeAssetPath(string path)
+        {
+            return string.IsNullOrEmpty(path) ? "" : path.Replace('\\', '/');
+        }
+
+        /// <summary>
+        /// Gives the order to build the given spec files in. The files are first
+        /// sorted by path (ordinal). Then each spec in turn is visited: the specs
+        /// that make the prefabs its links point at (targetPrefab) are visited
+        /// first, then the spec itself, and each spec is added once. A spec with no
+        /// link to another spec's prefab keeps its path position. Throws
+        /// InvalidOperationException on a link loop (the message lists it, for
+        /// example "a.spec.json -> b.spec.json -> a.spec.json") and when two specs
+        /// make the same prefab. A link to a prefab no spec makes is not checked
+        /// here: the build stops on it when the file is missing. Reads files only.
+        /// </summary>
+        public static string[] OrderSpecFiles(string[] files)
+        {
+            string[] sorted = (string[])files.Clone();
+            Array.Sort(sorted, StringComparer.Ordinal);
+            int n = sorted.Length;
+
+            PrefabSpec[] specs = new PrefabSpec[n];
+            Dictionary<string, int> makers = new Dictionary<string, int>();
+            for (int i = 0; i < n; i++)
+            {
+                PrefabSpec spec = null;
+                try
+                {
+                    spec = JsonUtility.FromJson<PrefabSpec>(File.ReadAllText(sorted[i]));
+                }
+                catch (Exception)
+                {
+                    // A spec that cannot be read is reported when it is built.
+                    spec = null;
+                }
+                specs[i] = spec;
+                if (spec == null || string.IsNullOrEmpty(spec.prefabPath)) continue;
+                string key = NormalizeAssetPath(spec.prefabPath);
+                int other;
+                if (makers.TryGetValue(key, out other))
+                {
+                    throw Fail(sorted[i], "it makes the same prefab as " + sorted[other] + ": " + key);
+                }
+                makers[key] = i;
+            }
+
+            int[] state = new int[n];
+            List<int> order = new List<int>();
+            List<int> stack = new List<int>();
+            for (int i = 0; i < n; i++)
+            {
+                VisitSpec(i, sorted, specs, makers, state, stack, order);
+            }
+
+            string[] result = new string[order.Count];
+            for (int i = 0; i < result.Length; i++) result[i] = sorted[order[i]];
+            return result;
+        }
+
+        // state: 0 not seen, 1 being visited, 2 done.
+        private static void VisitSpec(int i, string[] files, PrefabSpec[] specs, Dictionary<string, int> makers,
+            int[] state, List<int> stack, List<int> order)
+        {
+            if (state[i] == 2) return;
+            state[i] = 1;
+            stack.Add(i);
+
+            PrefabSpec spec = specs[i];
+            if (spec != null && spec.links != null)
+            {
+                for (int k = 0; k < spec.links.Length; k++)
+                {
+                    SpecLink link = spec.links[k];
+                    if (link == null || string.IsNullOrEmpty(link.targetPrefab)) continue;
+                    int maker;
+                    if (!makers.TryGetValue(NormalizeAssetPath(link.targetPrefab), out maker)) continue;
+                    if (state[maker] == 1)
+                    {
+                        throw Fail(files[i], "specs link to each other in a loop: " + LoopText(stack, maker, files));
+                    }
+                    VisitSpec(maker, files, specs, makers, state, stack, order);
+                }
+            }
+
+            stack.RemoveAt(stack.Count - 1);
+            state[i] = 2;
+            order.Add(i);
+        }
+
+        // The loop from the first spec in it back to itself, for the message.
+        private static string LoopText(List<int> stack, int loopStart, string[] files)
+        {
+            int from = stack.IndexOf(loopStart);
+            if (from < 0) from = 0;
+            StringBuilder sb = new StringBuilder();
+            for (int j = from; j < stack.Count; j++)
+            {
+                sb.Append(files[stack[j]]).Append(" -> ");
+            }
+            sb.Append(files[loopStart]);
+            return sb.ToString();
         }
 
         /// <summary>Builds one spec file. Same as BuildSpecAt.</summary>
@@ -1486,6 +1616,25 @@ namespace GoodEnoughRepairs.EditorTools
             return c;
         }
 
+        /// <summary>
+        /// Loads the prefab file a link points at (targetPrefab) and gives what the
+        /// link should hold: the prefab's GameObject (targetType empty or
+        /// "GameObject") or a component on the prefab's root (see GetTargetByType).
+        /// A path that is not a .prefab file, or a prefab that cannot be loaded,
+        /// stops the build.
+        /// </summary>
+        public static UnityEngine.Object ResolvePrefabTarget(string prefabPath, string targetType, string specPath)
+        {
+            if (string.IsNullOrEmpty(prefabPath) || !prefabPath.EndsWith(".prefab", StringComparison.Ordinal))
+            {
+                throw Fail(specPath, "link targetPrefab must be a path ending with .prefab: " + prefabPath);
+            }
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+            if (prefab == null) throw Fail(specPath, "link targetPrefab was not found: " + prefabPath);
+            if (string.IsNullOrEmpty(targetType)) return prefab;
+            return GetTargetByType(prefab, targetType, specPath);
+        }
+
         // Builds a whole prefab content from scratch (the prefab does not exist yet).
         private static GameObject MakePrefabContent(PrefabSpec spec, Dictionary<string, Sprite> sprites,
             string specPath)
@@ -1752,22 +1901,36 @@ namespace GoodEnoughRepairs.EditorTools
             }
         }
 
-        private static void ApplyLink(SpecLink link, Dictionary<string, GameObject> map, string specPath)
+        /// <summary>
+        /// Sets one link of a spec. The owner is looked up in the map of objects of
+        /// the spec. The value is an object of the spec (target) or a prefab file
+        /// (targetPrefab). The field is set only when it differs. Public for tests.
+        /// </summary>
+        public static void ApplyLink(SpecLink link, Dictionary<string, GameObject> map, string specPath)
         {
             GameObject owner;
-            GameObject target;
             if (string.IsNullOrEmpty(link.owner) || !map.TryGetValue(link.owner, out owner))
             {
                 throw Fail(specPath, "link owner not found: " + link.owner);
             }
-            if (string.IsNullOrEmpty(link.target) || !map.TryGetValue(link.target, out target))
+
+            UnityEngine.Object value;
+            if (!string.IsNullOrEmpty(link.targetPrefab))
             {
-                throw Fail(specPath, "link target not found: " + link.target);
+                value = ResolvePrefabTarget(link.targetPrefab, link.targetType, specPath);
+            }
+            else
+            {
+                GameObject target;
+                if (string.IsNullOrEmpty(link.target) || !map.TryGetValue(link.target, out target))
+                {
+                    throw Fail(specPath, "link target not found: " + link.target);
+                }
+                value = GetTargetByType(target, link.targetType, specPath);
             }
             if (string.IsNullOrEmpty(link.field)) throw Fail(specPath, "a link has no field");
 
             Component component = GetComponentByName(owner, link.component, specPath);
-            UnityEngine.Object value = GetTargetByType(target, link.targetType, specPath);
 
             SerializedObject so = new SerializedObject(component);
             SerializedProperty prop = so.FindProperty(link.field);
