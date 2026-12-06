@@ -4,10 +4,18 @@
     { "key": "box", "path": "Assets/Prefabs/UX/ShipInBayArt/PlaceholderBox.png",
       "pivotX": 0.5, "pivotY": 0.5, "pixelsPerUnit": 4 },
     { "key": "barLeft", "path": "Assets/Prefabs/UX/ShipInBayArt/PlaceholderBarLeft.png",
-      "pivotX": 0, "pivotY": 0.5, "pixelsPerUnit": 4 }
+      "pivotX": 0, "pivotY": 0.5, "pixelsPerUnit": 4 },
+    { "key": "fighter", "path": "Assets/Art/Ships/Fighter.png",
+      "pivotX": 0.5, "pivotY": 0, "pixelsPerUnit": 144 },
+    { "key": "freighter", "path": "Assets/Art/Ships/Freighter.png",
+      "pivotX": 0.5, "pivotY": 0, "pixelsPerUnit": 144 }
   ],
   "root": { "name": "ShipInBay", "components": [ "ShipView" ] },
   "objects": [
+    { "name": "FighterPicture", "sprite": "fighter", "sortingOrder": -15,
+      "posX": 0, "posY": -3.855 },
+    { "name": "FreighterPicture", "sprite": "freighter", "sortingOrder": -15,
+      "posX": 0, "posY": -4.18 },
     { "name": "Body", "sprite": "box", "color": "#73849A", "sortingOrder": 0,
       "posY": 0.9, "scaleX": 3, "scaleY": 1.4 },
     { "name": "SlotArea_Engine", "sprite": "box", "color": "#FFFFFF33", "sortingOrder": -2,
@@ -112,6 +120,10 @@
   "links": [
     { "owner": "ShipInBay", "component": "ShipView", "field": "body", "index": -1,
       "target": "Body", "targetType": "SpriteRenderer" },
+    { "owner": "ShipInBay", "component": "ShipView", "field": "fighterPicture", "index": -1,
+      "target": "FighterPicture", "targetType": "SpriteRenderer" },
+    { "owner": "ShipInBay", "component": "ShipView", "field": "freighterPicture", "index": -1,
+      "target": "FreighterPicture", "targetType": "SpriteRenderer" },
     { "owner": "ShipInBay", "component": "ShipView", "field": "partAnchors", "index": 0,
       "target": "PartAnchor_Engine", "targetType": "Transform" },
     { "owner": "ShipInBay", "component": "ShipView", "field": "partAnchors", "index": 1,
