@@ -2352,6 +2352,65 @@ MonoBehaviour:
   flightSettings:
     flyInSeconds: 2.5
     flyOutSeconds: 2.5
+  flightX:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 2
+      outSlope: 2
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 0.95
+      value: 1
+      inSlope: -0
+      outSlope: -0
+      tangentMode: 0
+      weightedMode: 1
+      inWeight: 0.42495307
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 1
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  flightY:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: -0.010204081
+      outSlope: -0.010204081
+      tangentMode: 0
+      weightedMode: 2
+      inWeight: 0
+      outWeight: 0.7
+    - serializedVersion: 3
+      time: 1
+      value: 1
+      inSlope: 0.02197816
+      outSlope: 0.02197816
+      tangentMode: 0
+      weightedMode: 1
+      inWeight: 0.21666664
+      outWeight: 0
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  flightEndWidth: 20
+  flightEndHeight: 7.1
   partAnchors:
   - {fileID: 6735263993305355898}
   - {fileID: 7350153645925676400}

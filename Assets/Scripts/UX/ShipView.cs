@@ -193,6 +193,11 @@ namespace GoodEnoughRepairs
         [Tooltip("Fly-in and fly-out times in seconds.")]
         public ShipFlightSettings flightSettings = new ShipFlightSettings();
 
+        [SerializeField] private AnimationCurve flightX;
+        [SerializeField] private AnimationCurve flightY;
+        [SerializeField] private float flightEndWidth = 20f;
+        [SerializeField] private float flightEndHeight = 8f;
+
         [Header("Parts")]
         [Tooltip("Five anchors, in order: engine, hull plate, shield generator, thruster, power core. The Part object of the slot sits under its anchor.")]
         public Transform[] partAnchors = new Transform[GameRules.PartSlotsPerShip];
@@ -378,10 +383,28 @@ namespace GoodEnoughRepairs
             float half = picture.sprite != null
                 ? picture.sprite.bounds.size.x * Mathf.Abs(picture.transform.lossyScale.x) * 0.5f
                 : 0f;
+            //float x = pos <= 1f
+            //    ? Mathf.Lerp(left - half, pad.x, pos)
+            //    : Mathf.Lerp(pad.x, right + half, pos - 1f);
+
+            float posX = pos <= 1
+                ? flightX.Evaluate(pos)
+                : flightX.Evaluate(2 - pos);
+
             float x = pos <= 1f
-                ? Mathf.Lerp(left - half, pad.x, pos)
-                : Mathf.Lerp(pad.x, right + half, pos - 1f);
-            picture.transform.position = new Vector3(x, pad.y, pad.z);
+                ? Mathf.Lerp(pad.x - flightEndWidth, pad.x, posX)
+                : Mathf.Lerp(pad.x + flightEndWidth, pad.x, posX);
+
+            float posY = pos < 1
+                ? flightY.Evaluate(pos)
+                : flightY.Evaluate(2 - pos);
+
+            float y = pos <= 1f
+                ? Mathf.Lerp(pad.y + flightEndHeight, pad.y, posY)
+                : Mathf.Lerp(pad.y + flightEndHeight, pad.y, posY);
+
+            //picture.transform.position = new Vector3(x, pad.y, pad.z);
+            picture.transform.position = new Vector3(x, y, pad.z);
         }
 
         // Hides or shows the UI group: every direct child except the two pictures.
