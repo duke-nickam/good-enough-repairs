@@ -265,7 +265,8 @@ namespace GoodEnoughRepairs.Tests
             Part part;
             int slot = AddToInventory(PartType.Engine, 50, out part);
             spawner.Mark(part);
-            run.Moves.Bin(PartSlot.InInventory(slot));
+            object result = run.Moves.Bin(PartSlot.InInventory(slot));
+            Assert.IsNotNull(result);
 
             Assert.IsNull(run.Moves.Inventory.GetPart(slot), "the part is binned");
             Assert.IsNull(spawner.MarkedPart);

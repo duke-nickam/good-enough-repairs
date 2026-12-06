@@ -70,7 +70,9 @@ namespace GoodEnoughRepairs
         /// <summary>
         /// Marks a part: its Part object shows the spare-part marker, every other
         /// hides it. Null clears the mark. A part with no Part object yet is marked
-        /// as soon as its object is made.
+        /// as soon as its object is made. The marker follows the part when it moves.
+        /// In play the HintView clears the mark on every move (the hint is over), so
+        /// the marker after a move is a property of the spawner alone.
         /// </summary>
         public void Mark(Part part)
         {
