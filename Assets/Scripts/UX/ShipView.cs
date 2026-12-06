@@ -129,6 +129,10 @@ namespace GoodEnoughRepairs
     /// active when the #101 buy preview says CanBuy, and a click asks the
     /// WarningView to show the warning.
     ///
+    /// The ship picture: fighterPicture and freighterPicture are two sprite
+    /// renderers. Only the one that matches the docked ship's type is shown. An
+    /// empty bay shows neither. A picture that is not connected is skipped.
+    ///
     /// The parts themselves are Part objects (PartView) made by the PartSpawner.
     /// A slot only holds a Part object and hands it over (IPartHost): the part sits
     /// under the slot's anchor (partAnchors) and covers the slot's fixed name
@@ -167,6 +171,12 @@ namespace GoodEnoughRepairs
 
         [Header("Sprites")]
         public SpriteRenderer body;
+
+        [Tooltip("Picture of a fighter. Shown only while a fighter is docked.")]
+        public SpriteRenderer fighterPicture;
+
+        [Tooltip("Picture of a freighter. Shown only while a freighter is docked.")]
+        public SpriteRenderer freighterPicture;
 
         [Header("Parts")]
         [Tooltip("Five anchors, in order: engine, hull plate, shield generator, thruster, power core. The Part object of the slot sits under its anchor.")]
@@ -308,6 +318,16 @@ namespace GoodEnoughRepairs
                 bool want = holder.Get(i) == null;
                 if (go.activeSelf != want) go.SetActive(want);
             }
+        }
+
+        // Shows the picture that matches the ship's type, and hides the other.
+        // A null ship (empty bay) hides both. A picture that is not connected is skipped.
+        private void UpdatePicture(Ship ship)
+        {
+            bool fighter = ship != null && ship.Type == ShipType.Fighter;
+            bool freighter = ship != null && ship.Type == ShipType.Freighter;
+            if (fighterPicture != null) fighterPicture.enabled = fighter;
+            if (freighterPicture != null) freighterPicture.enabled = freighter;
         }
 
         /// <summary>
@@ -459,6 +479,7 @@ namespace GoodEnoughRepairs
             surplusMargin = margin;
             SetOverrides(ship, conditionOverrides);
             CurrentShip = ship;
+            UpdatePicture(ship);
 
             if (ship == null)
             {
