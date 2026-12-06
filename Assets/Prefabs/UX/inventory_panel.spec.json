@@ -19,7 +19,6 @@
       "posX": -2.6, "posY": -2.7, "textSize": 0.2, "textAlign": "left" },
 
     { "name": "Slot1", "posX": -1.9, "posY": 1.6 },
-    { "name": "Slot1_Spare", "parent": "Slot1", "sprite": "box", "color": "#FFD23F", "sortingOrder": -3, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot1_Area", "parent": "Slot1", "sprite": "box", "color": "#3A3D45", "sortingOrder": -2, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot1_Anchor", "parent": "Slot1", "scaleX": 1.25, "scaleY": 1.25 },
     { "name": "Slot1_BarArea", "parent": "Slot1", "posX": -1.4375, "posY": -0.125, "scaleX": 2.875, "scaleY": 0.15 },
@@ -29,7 +28,6 @@
     { "name": "Slot1_MarkFighterEdge", "parent": "Slot1_MarkFighter", "sprite": "box", "color": "#000000", "sortingOrder": 4, "scaleX": 2.0, "scaleY": 1.15 },
 
     { "name": "Slot2", "posX": -1.9, "posY": 0.8 },
-    { "name": "Slot2_Spare", "parent": "Slot2", "sprite": "box", "color": "#FFD23F", "sortingOrder": -3, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot2_Area", "parent": "Slot2", "sprite": "box", "color": "#3A3D45", "sortingOrder": -2, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot2_Anchor", "parent": "Slot2", "scaleX": 1.25, "scaleY": 1.25 },
     { "name": "Slot2_BarArea", "parent": "Slot2", "posX": -1.4375, "posY": -0.125, "scaleX": 2.875, "scaleY": 0.15 },
@@ -39,7 +37,6 @@
     { "name": "Slot2_MarkFighterEdge", "parent": "Slot2_MarkFighter", "sprite": "box", "color": "#000000", "sortingOrder": 4, "scaleX": 2.0, "scaleY": 1.15 },
 
     { "name": "Slot3", "posX": -1.9, "posY": 0 },
-    { "name": "Slot3_Spare", "parent": "Slot3", "sprite": "box", "color": "#FFD23F", "sortingOrder": -3, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot3_Area", "parent": "Slot3", "sprite": "box", "color": "#3A3D45", "sortingOrder": -2, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot3_Anchor", "parent": "Slot3", "scaleX": 1.25, "scaleY": 1.25 },
     { "name": "Slot3_BarArea", "parent": "Slot3", "posX": -1.4375, "posY": -0.125, "scaleX": 2.875, "scaleY": 0.15 },
@@ -49,7 +46,6 @@
     { "name": "Slot3_MarkFighterEdge", "parent": "Slot3_MarkFighter", "sprite": "box", "color": "#000000", "sortingOrder": 4, "scaleX": 2.0, "scaleY": 1.15 },
 
     { "name": "Slot4", "posX": -1.9, "posY": -0.8 },
-    { "name": "Slot4_Spare", "parent": "Slot4", "sprite": "box", "color": "#FFD23F", "sortingOrder": -3, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot4_Area", "parent": "Slot4", "sprite": "box", "color": "#3A3D45", "sortingOrder": -2, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot4_Anchor", "parent": "Slot4", "scaleX": 1.25, "scaleY": 1.25 },
     { "name": "Slot4_BarArea", "parent": "Slot4", "posX": -1.4375, "posY": -0.125, "scaleX": 2.875, "scaleY": 0.15 },
@@ -59,7 +55,6 @@
     { "name": "Slot4_MarkFighterEdge", "parent": "Slot4_MarkFighter", "sprite": "box", "color": "#000000", "sortingOrder": 4, "scaleX": 2.0, "scaleY": 1.15 },
 
     { "name": "Slot5", "posX": -1.9, "posY": -1.6 },
-    { "name": "Slot5_Spare", "parent": "Slot5", "sprite": "box", "color": "#FFD23F", "sortingOrder": -3, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot5_Area", "parent": "Slot5", "sprite": "box", "color": "#3A3D45", "sortingOrder": -2, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot5_Anchor", "parent": "Slot5", "scaleX": 1.25, "scaleY": 1.25 },
     { "name": "Slot5_BarArea", "parent": "Slot5", "posX": -1.4375, "posY": -0.125, "scaleX": 2.875, "scaleY": 0.15 },
@@ -69,7 +64,6 @@
     { "name": "Slot5_MarkFighterEdge", "parent": "Slot5_MarkFighter", "sprite": "box", "color": "#000000", "sortingOrder": 4, "scaleX": 2.0, "scaleY": 1.15 },
 
     { "name": "Slot6", "posX": 1.9, "posY": 1.6 },
-    { "name": "Slot6_Spare", "parent": "Slot6", "sprite": "box", "color": "#FFD23F", "sortingOrder": -3, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot6_Area", "parent": "Slot6", "sprite": "box", "color": "#3A3D45", "sortingOrder": -2, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot6_Anchor", "parent": "Slot6", "scaleX": 1.25, "scaleY": 1.25 },
     { "name": "Slot6_BarArea", "parent": "Slot6", "posX": -1.4375, "posY": -0.125, "scaleX": 2.875, "scaleY": 0.15 },
@@ -79,7 +73,6 @@
     { "name": "Slot6_MarkFighterEdge", "parent": "Slot6_MarkFighter", "sprite": "box", "color": "#000000", "sortingOrder": 4, "scaleX": 2.0, "scaleY": 1.15 },
 
     { "name": "Slot7", "posX": 1.9, "posY": 0.8 },
-    { "name": "Slot7_Spare", "parent": "Slot7", "sprite": "box", "color": "#FFD23F", "sortingOrder": -3, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot7_Area", "parent": "Slot7", "sprite": "box", "color": "#3A3D45", "sortingOrder": -2, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot7_Anchor", "parent": "Slot7", "scaleX": 1.25, "scaleY": 1.25 },
     { "name": "Slot7_BarArea", "parent": "Slot7", "posX": -1.4375, "posY": -0.125, "scaleX": 2.875, "scaleY": 0.15 },
@@ -89,7 +82,6 @@
     { "name": "Slot7_MarkFighterEdge", "parent": "Slot7_MarkFighter", "sprite": "box", "color": "#000000", "sortingOrder": 4, "scaleX": 2.0, "scaleY": 1.15 },
 
     { "name": "Slot8", "posX": 1.9, "posY": 0 },
-    { "name": "Slot8_Spare", "parent": "Slot8", "sprite": "box", "color": "#FFD23F", "sortingOrder": -3, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot8_Area", "parent": "Slot8", "sprite": "box", "color": "#3A3D45", "sortingOrder": -2, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot8_Anchor", "parent": "Slot8", "scaleX": 1.25, "scaleY": 1.25 },
     { "name": "Slot8_BarArea", "parent": "Slot8", "posX": -1.4375, "posY": -0.125, "scaleX": 2.875, "scaleY": 0.15 },
@@ -99,7 +91,6 @@
     { "name": "Slot8_MarkFighterEdge", "parent": "Slot8_MarkFighter", "sprite": "box", "color": "#000000", "sortingOrder": 4, "scaleX": 2.0, "scaleY": 1.15 },
 
     { "name": "Slot9", "posX": 1.9, "posY": -0.8 },
-    { "name": "Slot9_Spare", "parent": "Slot9", "sprite": "box", "color": "#FFD23F", "sortingOrder": -3, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot9_Area", "parent": "Slot9", "sprite": "box", "color": "#3A3D45", "sortingOrder": -2, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot9_Anchor", "parent": "Slot9", "scaleX": 1.25, "scaleY": 1.25 },
     { "name": "Slot9_BarArea", "parent": "Slot9", "posX": -1.4375, "posY": -0.125, "scaleX": 2.875, "scaleY": 0.15 },
@@ -109,7 +100,6 @@
     { "name": "Slot9_MarkFighterEdge", "parent": "Slot9_MarkFighter", "sprite": "box", "color": "#000000", "sortingOrder": 4, "scaleX": 2.0, "scaleY": 1.15 },
 
     { "name": "Slot10", "posX": 1.9, "posY": -1.6 },
-    { "name": "Slot10_Spare", "parent": "Slot10", "sprite": "box", "color": "#FFD23F", "sortingOrder": -3, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot10_Area", "parent": "Slot10", "sprite": "box", "color": "#3A3D45", "sortingOrder": -2, "scaleX": 3.4, "scaleY": 0.7 },
     { "name": "Slot10_Anchor", "parent": "Slot10", "scaleX": 1.25, "scaleY": 1.25 },
     { "name": "Slot10_BarArea", "parent": "Slot10", "posX": -1.4375, "posY": -0.125, "scaleX": 2.875, "scaleY": 0.15 },
@@ -127,70 +117,60 @@
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 0, "subField": "barArea", "target": "Slot1_BarArea", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 0, "subField": "freighterMark", "target": "Slot1_MarkFreighter", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 0, "subField": "fighterMark", "target": "Slot1_MarkFighter", "targetType": "Transform" },
-    { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 0, "subField": "spareMarker", "target": "Slot1_Spare", "targetType": "SpriteRenderer" },
 
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 1, "subField": "area", "target": "Slot2_Area", "targetType": "SpriteRenderer" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 1, "subField": "partAnchor", "target": "Slot2_Anchor", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 1, "subField": "barArea", "target": "Slot2_BarArea", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 1, "subField": "freighterMark", "target": "Slot2_MarkFreighter", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 1, "subField": "fighterMark", "target": "Slot2_MarkFighter", "targetType": "Transform" },
-    { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 1, "subField": "spareMarker", "target": "Slot2_Spare", "targetType": "SpriteRenderer" },
 
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 2, "subField": "area", "target": "Slot3_Area", "targetType": "SpriteRenderer" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 2, "subField": "partAnchor", "target": "Slot3_Anchor", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 2, "subField": "barArea", "target": "Slot3_BarArea", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 2, "subField": "freighterMark", "target": "Slot3_MarkFreighter", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 2, "subField": "fighterMark", "target": "Slot3_MarkFighter", "targetType": "Transform" },
-    { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 2, "subField": "spareMarker", "target": "Slot3_Spare", "targetType": "SpriteRenderer" },
 
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 3, "subField": "area", "target": "Slot4_Area", "targetType": "SpriteRenderer" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 3, "subField": "partAnchor", "target": "Slot4_Anchor", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 3, "subField": "barArea", "target": "Slot4_BarArea", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 3, "subField": "freighterMark", "target": "Slot4_MarkFreighter", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 3, "subField": "fighterMark", "target": "Slot4_MarkFighter", "targetType": "Transform" },
-    { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 3, "subField": "spareMarker", "target": "Slot4_Spare", "targetType": "SpriteRenderer" },
 
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 4, "subField": "area", "target": "Slot5_Area", "targetType": "SpriteRenderer" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 4, "subField": "partAnchor", "target": "Slot5_Anchor", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 4, "subField": "barArea", "target": "Slot5_BarArea", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 4, "subField": "freighterMark", "target": "Slot5_MarkFreighter", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 4, "subField": "fighterMark", "target": "Slot5_MarkFighter", "targetType": "Transform" },
-    { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 4, "subField": "spareMarker", "target": "Slot5_Spare", "targetType": "SpriteRenderer" },
 
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 5, "subField": "area", "target": "Slot6_Area", "targetType": "SpriteRenderer" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 5, "subField": "partAnchor", "target": "Slot6_Anchor", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 5, "subField": "barArea", "target": "Slot6_BarArea", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 5, "subField": "freighterMark", "target": "Slot6_MarkFreighter", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 5, "subField": "fighterMark", "target": "Slot6_MarkFighter", "targetType": "Transform" },
-    { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 5, "subField": "spareMarker", "target": "Slot6_Spare", "targetType": "SpriteRenderer" },
 
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 6, "subField": "area", "target": "Slot7_Area", "targetType": "SpriteRenderer" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 6, "subField": "partAnchor", "target": "Slot7_Anchor", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 6, "subField": "barArea", "target": "Slot7_BarArea", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 6, "subField": "freighterMark", "target": "Slot7_MarkFreighter", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 6, "subField": "fighterMark", "target": "Slot7_MarkFighter", "targetType": "Transform" },
-    { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 6, "subField": "spareMarker", "target": "Slot7_Spare", "targetType": "SpriteRenderer" },
 
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 7, "subField": "area", "target": "Slot8_Area", "targetType": "SpriteRenderer" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 7, "subField": "partAnchor", "target": "Slot8_Anchor", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 7, "subField": "barArea", "target": "Slot8_BarArea", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 7, "subField": "freighterMark", "target": "Slot8_MarkFreighter", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 7, "subField": "fighterMark", "target": "Slot8_MarkFighter", "targetType": "Transform" },
-    { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 7, "subField": "spareMarker", "target": "Slot8_Spare", "targetType": "SpriteRenderer" },
 
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 8, "subField": "area", "target": "Slot9_Area", "targetType": "SpriteRenderer" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 8, "subField": "partAnchor", "target": "Slot9_Anchor", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 8, "subField": "barArea", "target": "Slot9_BarArea", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 8, "subField": "freighterMark", "target": "Slot9_MarkFreighter", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 8, "subField": "fighterMark", "target": "Slot9_MarkFighter", "targetType": "Transform" },
-    { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 8, "subField": "spareMarker", "target": "Slot9_Spare", "targetType": "SpriteRenderer" },
 
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 9, "subField": "area", "target": "Slot10_Area", "targetType": "SpriteRenderer" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 9, "subField": "partAnchor", "target": "Slot10_Anchor", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 9, "subField": "barArea", "target": "Slot10_BarArea", "targetType": "Transform" },
     { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 9, "subField": "freighterMark", "target": "Slot10_MarkFreighter", "targetType": "Transform" },
-    { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 9, "subField": "fighterMark", "target": "Slot10_MarkFighter", "targetType": "Transform" },
-    { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 9, "subField": "spareMarker", "target": "Slot10_Spare", "targetType": "SpriteRenderer" }
+    { "owner": "InventoryPanel", "component": "InventoryView", "field": "slots", "index": 9, "subField": "fighterMark", "target": "Slot10_MarkFighter", "targetType": "Transform" }
   ],
   "scene": {
     "path": "Assets/Scenes/Main.unity",

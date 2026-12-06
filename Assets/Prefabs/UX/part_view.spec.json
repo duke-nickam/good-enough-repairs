@@ -17,7 +17,9 @@
     { "name": "Name", "textMeshPro": true, "components": [ "PartLabelView" ],
       "sortingOrder": 3, "textColor": "#FFFFFF",
       "posX": 0, "posY": 0.08, "textWidth": 2.3, "textHeight": 0.2,
-      "textSize": 0.14, "textAlign": "left" }
+      "textSize": 0.14, "textAlign": "left" },
+    { "name": "Marker", "sprite": "box", "color": "#FFD23F", "sortingOrder": 4,
+      "posX": -1.22, "posY": 0, "scaleX": 0.16, "scaleY": 0.42 }
   ],
   "links": [
     { "owner": "Part", "component": "PartView", "field": "back", "index": -1,
@@ -26,6 +28,8 @@
       "target": "BarFill", "targetType": "SpriteRenderer" },
     { "owner": "Part", "component": "PartView", "field": "nameLabel", "index": -1,
       "target": "Name", "targetType": "PartLabelView" },
+    { "owner": "Part", "component": "PartView", "field": "marker", "index": -1,
+      "target": "Marker", "targetType": "SpriteRenderer" },
     { "owner": "Name", "component": "PartLabelView", "field": "label", "index": -1,
       "target": "Name", "targetType": "TextMeshPro" }
   ]
