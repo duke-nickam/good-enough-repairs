@@ -29,7 +29,7 @@ sys.path.insert(0, str(HERE))
 
 from board.agents import ClaudeAgents, SignedOut, UsageLimit  # noqa: E402
 from board.model import STATUSES  # noqa: E402
-from board.runner import Runner, alert, log  # noqa: E402
+from board.runner import Runner, UnityOpen, alert, log, unity_editor_open  # noqa: E402
 from board.workspace import GitWorkspace, MockWorkspace, WorkspaceError  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -247,10 +247,21 @@ def main():
             agents.crew_docs = "\n\n".join(f"--- {p.relative_to(ROOT).as_posix()}\n{p.read_text(encoding='utf-8')}"
                                             for p in sorted((ROOT / "docs" / "crew").glob("*.md")))
             agents.check_usage = check_usage(ROOT)
+            if unity_editor_open(ROOT):
+                ws.finish()
+                log("Runner", "the Unity Editor has this project open, so no Unity check can run. Close Unity, "
+                              "then run again.")
+                alert(settings, "stopped")
+                break
             try:
                 runner.run_once()
             except UsageLimit as e:  # the account's limit, not the agents' work: stop, count no attempt
                 log("Runner", f"Claude usage limit: {e}. The task stays where it was; run again after the reset.")
+                alert(settings, "stopped")
+                break
+            except UnityOpen as e:  # the designer's open Editor, not the agents' work: stop, count no attempt
+                log("Runner", f"the Unity Editor has this project open: {e}. The task stays where it was; "
+                              "close Unity, then run again.")
                 alert(settings, "stopped")
                 break
             except SignedOut as e:  # the login, not the agents' work: stop, count no attempt

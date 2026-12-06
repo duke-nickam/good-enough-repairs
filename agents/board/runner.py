@@ -43,6 +43,24 @@ def unity_metas(files):
     return sorted(out)
 
 
+class UnityOpen(Exception):
+    """The Unity Editor has the project open, so a batch-mode check cannot run. Not an agent's failure: the runner
+    stops and nothing counts as an attempt, until the designer closes Unity."""
+
+
+def unity_editor_open(root):
+    """True when a running Unity Editor holds the project's lock file (Temp/UnityLockfile). A lock file left by a
+    crash is not held, so it does not count. Only Windows locks the file this way; elsewhere this returns False."""
+    lock = pathlib.Path(root) / "Temp" / "UnityLockfile"
+    if os.name != "nt" or not lock.is_file():
+        return False
+    try:
+        with open(lock, "a"):
+            return False
+    except OSError:
+        return True
+
+
 def log(who, msg):
     print(f"[{datetime.datetime.now():%H:%M:%S}] {who:<17} {msg}", flush=True)
 
@@ -1252,6 +1270,8 @@ class Runner:
                 out.append(f"- FAIL `{cmd}`: the check script does not exist")
                 ok = False
                 continue
+            if "unity_common" in script and unity_editor_open(self.ws.root):
+                raise UnityOpen(f"`{cmd}` needs Unity in batch mode")
             try:
                 env = {**os.environ, "UNITY_PATH": self.s.get("unity_path", "")}  # for the EditMode test check
                 res = subprocess.run([sys.executable, *args[1:]], cwd=self.ws.root, capture_output=True, text=True,
