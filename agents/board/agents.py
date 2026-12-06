@@ -223,6 +223,26 @@ class UsageLimit(Exception):
     attempt. Deliberately not an AgentError, so no handler turns it into a rejection."""
 
 
+class SignedOut(Exception):
+    """The Claude login has expired or is missing. Not an agent's failure: the runner stops and nothing counts as an
+    attempt, until the designer signs in again (claude auth login)."""
+
+
+SIGNED_OUT = ("Failed to authenticate", "Not logged in", "Please run /login", "Invalid API key")
+
+
+def check_account(text, failed):
+    """Raises SignedOut or UsageLimit when a CLI reply says the account cannot be used right now. The login signs
+    count only on a failed call (non-zero exit, or a reply marked as an error), so an agent's own text that quotes
+    them never stops the run."""
+    t = text or ""
+    for sign in (SIGNED_OUT if failed or '"is_error":true' in t else ()):
+        if sign.lower() in t.lower():
+            m = re.search(re.escape(sign) + r"[^\"\n]*", t, re.IGNORECASE)
+            raise SignedOut(m.group(0)[:300] if m else sign)
+    check_usage_limit(t)
+
+
 def check_usage_limit(text):
     """Raises UsageLimit when a CLI reply says the account's usage limit is reached."""
     t = text or ""
@@ -670,7 +690,7 @@ class ClaudeAgents:
                     break  # without the tool flags it could not read the code: report the failure instead
                 if res.returncode == 0:
                     break
-        check_usage_limit((res.stdout or "") + (res.stderr or ""))
+        check_account((res.stdout or "") + (res.stderr or ""), res.returncode != 0)
         if res.returncode != 0:
             raise AgentError(f"{AGENTS[agent]} call failed: {cli_error(res)}")
         data = json.loads(res.stdout)
@@ -695,7 +715,7 @@ class ClaudeAgents:
         cmd += ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--tools", ""]
         res = subprocess.run(cmd, input=line, capture_output=True, text=True, encoding="utf-8", cwd=tmp, timeout=900,
                              env={**os.environ})
-        check_usage_limit((res.stdout or "") + (res.stderr or ""))
+        check_account((res.stdout or "") + (res.stderr or ""), res.returncode != 0)
         data = None
         for out in (res.stdout or "").splitlines():
             try:

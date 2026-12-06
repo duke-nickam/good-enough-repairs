@@ -27,7 +27,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
-from board.agents import ClaudeAgents, UsageLimit  # noqa: E402
+from board.agents import ClaudeAgents, SignedOut, UsageLimit  # noqa: E402
 from board.model import STATUSES  # noqa: E402
 from board.runner import Runner, alert, log  # noqa: E402
 from board.workspace import GitWorkspace, MockWorkspace, WorkspaceError  # noqa: E402
@@ -251,6 +251,10 @@ def main():
                 runner.run_once()
             except UsageLimit as e:  # the account's limit, not the agents' work: stop, count no attempt
                 log("Runner", f"Claude usage limit: {e}. The task stays where it was; run again after the reset.")
+                alert(settings, "stopped")
+                break
+            except SignedOut as e:  # the login, not the agents' work: stop, count no attempt
+                log("Runner", f"Claude login: {e}. The task stays where it was; run: claude auth login, then run again.")
                 alert(settings, "stopped")
                 break
             finally:
