@@ -15,7 +15,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 from unity_common import (COMPILE_ERROR, ascii_text, fail, find_unity, project_error,
-                          read_log, run_unity)
+                          read_log, report_compile_errors, run_unity)
 
 
 def read_counts(results_path):
@@ -58,7 +58,7 @@ def failed_names(results_path, limit=10):
 
 
 def compile_error_lines(log_lines):
-    """Return every 'error CS' line of the log in full (file and line as Unity wrote them), in log order."""
+    """Return every log line containing error CSnnnn, stripped, in log order."""
     return [line.strip() for line in log_lines if COMPILE_ERROR.search(line)]
 
 
@@ -116,10 +116,10 @@ def main(argv):
             return fail("Unity wrote no log and no results (exit code %d). Log: %s" % (exit_code, log_path))
         compile_errors = compile_error_lines(log_lines)
         if compile_errors:
-            print("FAIL: no results file written (Unity exit code %d). Scripts have compiler errors (%d). Log: %s"
-                  % (exit_code, len(compile_errors), ascii_text(log_path)))
+            # No results file: print every compile error line in full.
+            print("FAIL: compile errors (%d). Log: %s" % (len(compile_errors), ascii_text(log_path)))
             for line in compile_errors:
-                print(ascii_text(line))
+                print("  " + ascii_text(line))
             return 1
         tail = [l.strip() for l in log_lines[-5:] if l.strip()]
         print("FAIL: no results file written (Unity exit code %d). Log: %s" % (exit_code, ascii_text(log_path)))
@@ -131,6 +131,10 @@ def main(argv):
             print("Last lines:")
         for line in tail:
             print("  " + ascii_text(line))
+        return 1
+
+    # A run with a results file still fails on compile errors, as before.
+    if report_compile_errors(log_lines, log_path):
         return 1
 
     total, passed, failed = counts
