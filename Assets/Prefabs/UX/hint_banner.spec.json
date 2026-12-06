@@ -22,7 +22,7 @@
     "path": "Assets/Scenes/Main.unity",
     "station_component": "StationView",
     "stationField": "hintView",
-    "worldX": -4.3, "worldY": -4.2, "worldScale": 1,
+    "worldX": -4.1, "worldY": -4, "worldScale": 1,
     "screenshot": "hint_banner.png"
   }
 }
