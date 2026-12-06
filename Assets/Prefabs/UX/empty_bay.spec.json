@@ -6,10 +6,6 @@
   ],
   "root": { "name": "EmptyBay" },
   "objects": [
-    { "name": "Frame", "sprite": "box", "color": "#5A6575", "sortingOrder": 0,
-      "posX": 0, "posY": 0, "scaleX": 3, "scaleY": 3.62 },
-    { "name": "Inside", "sprite": "box", "color": "#1C1F26", "sortingOrder": 1,
-      "posX": 0, "posY": 0, "scaleX": 2.8, "scaleY": 3.42 },
     { "name": "EmptyText", "hidden": true, "textKey": "bay_empty", "sortingOrder": 2, "textColor": "#FFFFFF",
       "posX": 0, "posY": 2.1, "textSize": 0.3, "textAlign": "center" }
   ],
