@@ -5,8 +5,9 @@ namespace GoodEnoughRepairs
 {
     /// <summary>
     /// The fallback hint box. It listens to Run.FallbackHint, shows the mechanic
-    /// line and tells the ShipView or the InventoryView to mark the spare part.
-    /// It hides again (and clears the marker) when the player moves or bins a part,
+    /// line and asks the PartSpawner to mark the hint's part (the spawner knows
+    /// which Part object shows it, on a ship or in the inventory).
+    /// It hides again (and clears the mark) when the player moves or bins a part,
     /// or when the day ends. It holds no rules and changes no game state.
     /// The line text is data from mechanic_lines.json, never written in code.
     /// The line is shown in a TextMeshPro text (MeshRenderer component). That text
@@ -20,20 +21,29 @@ namespace GoodEnoughRepairs
         [Tooltip("TextMeshPro text that shows the mechanic line. The view writes the text from code.")]
         public TextMeshPro lineText;
 
+        [Tooltip("Optional. The part spawner that marks the part. Empty finds the one in the scene.")]
+        public PartSpawner spawner;
+
         private Run run;
-        private InventoryView inventory;
 
         private GameObject Target
         {
             get { return panel != null ? panel : gameObject; }
         }
 
-        /// <summary>Connects to a run (and the inventory panel for its marker). Hides the box.</summary>
+        private PartSpawner Spawner
+        {
+            get { return spawner != null ? spawner : PartSpawner.FindInScene(); }
+        }
+
+        /// <summary>
+        /// Connects to a run. Hides the box. The inventory view parameter is kept
+        /// for callers: the marker now sits on the Part object, so it is not used.
+        /// </summary>
         public void Bind(Run newRun, InventoryView inventoryView)
         {
             Unbind();
             run = newRun;
-            inventory = inventoryView;
             if (run != null)
             {
                 run.FallbackHint += OnHint;
@@ -58,7 +68,7 @@ namespace GoodEnoughRepairs
             Hide();
         }
 
-        /// <summary>Writes a line into the text element and shows the box. No marks are set.</summary>
+        /// <summary>Writes a line into the text element and shows the box. No part is marked.</summary>
         public void ShowLine(string line)
         {
             if (lineText != null) lineText.text = line ?? "";
@@ -78,19 +88,11 @@ namespace GoodEnoughRepairs
         private void OnHint(FallbackHintInfo hint)
         {
             if (hint == null) return;
-            ClearMarks();
+            ClearMark();
             ShowLine(hint.Line);
 
-            if (hint.IsInventory)
-            {
-                if (inventory != null) inventory.MarkSpare(hint.InventoryIndex);
-                return;
-            }
-            for (int i = 0; i < ShipView.Active.Count; i++)
-            {
-                ShipView view = ShipView.Active[i];
-                if (view != null && view.CurrentShip == hint.Ship) view.MarkSpare(hint.PartType);
-            }
+            PartSpawner s = Spawner;
+            if (s != null) s.Mark(hint.Part);
         }
 
         private void OnMoved(MoveResult result)
@@ -110,18 +112,15 @@ namespace GoodEnoughRepairs
 
         private void Hide()
         {
-            ClearMarks();
+            ClearMark();
             if (lineText != null) lineText.text = "";
             Target.SetActive(false);
         }
 
-        private void ClearMarks()
+        private void ClearMark()
         {
-            for (int i = 0; i < ShipView.Active.Count; i++)
-            {
-                if (ShipView.Active[i] != null) ShipView.Active[i].ClearSpareMark();
-            }
-            if (inventory != null) inventory.ClearSpareMark();
+            PartSpawner s = Spawner;
+            if (s != null) s.ClearMark();
         }
 
         /// <summary>

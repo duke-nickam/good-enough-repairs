@@ -50,6 +50,27 @@ namespace GoodEnoughRepairs
         }
 
         [Test]
+        public void Unbind_ClearsTheMarkOnTheSpawner()
+        {
+            GameObject spawnerGo = new GameObject("SpawnerTest");
+            try
+            {
+                PartSpawner spawner = spawnerGo.AddComponent<PartSpawner>();
+                view.spawner = spawner;
+                spawner.Mark(new Part(PartType.Engine, 50));
+                Assert.IsNotNull(spawner.MarkedPart);
+
+                view.Unbind();
+
+                Assert.IsNull(spawner.MarkedPart);
+            }
+            finally
+            {
+                Object.DestroyImmediate(spawnerGo);
+            }
+        }
+
+        [Test]
         public void LongestLine_PicksTheLongestFallbackHint()
         {
             MechanicLinesFile file = new MechanicLinesFile();

@@ -1,263 +1,287 @@
 using System.Collections.Generic;
-using System.Reflection;
+using GoodEnoughRepairs.EditorTools;
 using NUnit.Framework;
 using UnityEngine;
 
 namespace GoodEnoughRepairs.Tests
 {
+    /// <summary>
+    /// Tests of the spare-part marker on the Part object: on a ship part, on an
+    /// inventory part, after a move, while dragged, and cleared. The Part prefab is
+    /// replaced by a template object made in the test. No scene, device or play mode.
+    /// </summary>
     public class SpareMarkerTests
     {
-        private const float Tolerance = 0.001f;
-        private const int TextureSide = 4;
+        private BalanceData balance;
+        private ContentData content;
+        private Run run;
+        private PartSpawner spawner;
+        private ShipView shipView;
+        private InventoryView inventory;
+        private Texture2D texture;
+        private Sprite sprite;
+        private int margin;
+        private readonly List<GameObject> made = new List<GameObject>();
 
-        // Sorting orders from ship_in_bay.spec.json and inventory_panel.spec.json:
-        // slot area 1, bar fill 3, labels 6 (ship view labels go up to 7).
-        private const int SlotAreaOrder = 1;
-        private const int BarFillOrder = 3;
-        private const int LabelOrder = 6;
+        [SetUp]
+        public void SetUp()
+        {
+            balance = PrefabSpecBuilder.LoadBalance();
+            Assert.IsNotNull(balance, "balance.json must load");
+            content = PrefabSpecBuilder.LoadContent();
+            TextKeyView.SetShared(content);
+            margin = BarBand.SurplusMargin(balance.requiredFighterPercent, balance.requiredFreighterPercent);
 
-        private GameObject root;
-        private readonly List<Object> made = new List<Object>();
+            run = RunFactory.Create(balance, content, 1);
+            Assert.IsTrue(run.StartDay().Success);
+
+            texture = new Texture2D(1, 1);
+            sprite = Sprite.Create(texture, new Rect(0, 0, 1, 1), new Vector2(0f, 0.5f), 1f);
+
+            GameObject template = MakeTemplate(true);
+            spawner = Make("Spawner", null).AddComponent<PartSpawner>();
+            spawner.partPrefab = template;
+
+            shipView = MakeShipView();
+            inventory = MakeInventory();
+            inventory.Bind(run.Moves, balance);
+            spawner.Bind(run, inventory);
+            shipView.Show(run.Bays.GetShip(0), margin);
+        }
 
         [TearDown]
         public void TearDown()
         {
-            if (root != null) Object.DestroyImmediate(root);
-            root = null;
+            if (spawner != null) spawner.Unbind();
             for (int i = 0; i < made.Count; i++)
             {
                 if (made[i] != null) Object.DestroyImmediate(made[i]);
             }
             made.Clear();
+            if (sprite != null) Object.DestroyImmediate(sprite);
+            if (texture != null) Object.DestroyImmediate(texture);
+            TextKeyView.SetShared(ContentData.Empty());
         }
 
-        private SpriteRenderer NewRenderer(string name, bool enabled)
+        private GameObject Make(string name, Transform parent)
         {
             GameObject go = new GameObject(name);
-            go.transform.SetParent(root.transform);
-            SpriteRenderer r = go.AddComponent<SpriteRenderer>();
-            r.enabled = enabled;
-            return r;
+            if (parent == null) made.Add(go);
+            else go.transform.SetParent(parent, false);
+            return go;
         }
 
-        private Sprite NewSprite()
+        private GameObject MakeTemplate(bool withMarker)
         {
-            Texture2D tex = new Texture2D(TextureSide, TextureSide);
-            Sprite sprite = Sprite.Create(tex, new Rect(0f, 0f, TextureSide, TextureSide),
-                new Vector2(0.5f, 0.5f), TextureSide);
-            made.Add(tex);
-            made.Add(sprite);
-            return sprite;
-        }
+            GameObject t = Make("PartTemplate", null);
+            PartView pv = t.AddComponent<PartView>();
 
-        private static void CallAwake(MonoBehaviour component)
-        {
-            MethodInfo awake = component.GetType().GetMethod(
-                "Awake", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            Assert.IsNotNull(awake, "Awake not found");
-            awake.Invoke(component, null);
-        }
+            SpriteRenderer backSr = Make("Back", t.transform).AddComponent<SpriteRenderer>();
+            backSr.sprite = sprite;
+            pv.back = backSr;
 
-        private ShipView NewShipView()
-        {
-            root = new GameObject("ShipViewTest");
-            ShipView view = root.AddComponent<ShipView>();
-            view.spareMarkers = new SpriteRenderer[GameRules.PartSlotsPerShip];
-            for (int i = 0; i < view.spareMarkers.Length; i++)
+            GameObject bar = Make("Bar", t.transform);
+            bar.transform.localScale = new Vector3(3f, 0.2f, 1f);
+            SpriteRenderer barSr = bar.AddComponent<SpriteRenderer>();
+            barSr.sprite = sprite;
+            pv.barFill = barSr;
+
+            pv.nameLabel = Make("Name", t.transform).AddComponent<PartLabelView>();
+
+            if (withMarker)
             {
-                view.spareMarkers[i] = NewRenderer("Marker" + i, true);
+                SpriteRenderer m = Make("Marker", t.transform).AddComponent<SpriteRenderer>();
+                m.sprite = sprite;
+                m.enabled = true;
+                pv.marker = m;
+            }
+            return t;
+        }
+
+        private ShipView MakeShipView()
+        {
+            GameObject go = Make("ShipView", null);
+            ShipView view = go.AddComponent<ShipView>();
+            for (int i = 0; i < GameRules.PartSlotsPerShip; i++)
+            {
+                view.partAnchors[i] = Make("Anchor" + i, go.transform).transform;
+                view.slotNames[i] = Make("SlotName" + i, go.transform);
             }
             return view;
         }
 
-        private InventoryView NewInventoryView()
+        private InventoryView MakeInventory()
         {
-            root = new GameObject("InventoryViewTest");
-            InventoryView view = root.AddComponent<InventoryView>();
-            view.slots = new InventorySlotRefs[GameRules.InventorySlots];
+            GameObject go = Make("Inventory", null);
+            InventoryView view = go.AddComponent<InventoryView>();
             for (int i = 0; i < view.slots.Length; i++)
             {
-                view.slots[i] = new InventorySlotRefs();
-                view.slots[i].spareMarker = NewRenderer("Spare" + i, true);
+                GameObject slot = Make("Slot" + i, go.transform);
+                view.slots[i].partAnchor = Make("Anchor" + i, slot.transform).transform;
             }
             return view;
         }
 
-        private static void AssertFrameMatches(SpriteRenderer marker, SpriteRenderer slot)
+        private int EngineSlot()
         {
-            Bounds m = marker.bounds;
-            Bounds s = slot.bounds;
-            Assert.AreEqual(s.size.x, m.size.x, Tolerance, "width");
-            Assert.AreEqual(s.size.y, m.size.y, Tolerance, "height");
-            Assert.AreEqual(s.center.x, m.center.x, Tolerance, "center x");
-            Assert.AreEqual(s.center.y, m.center.y, Tolerance, "center y");
-            AssertOrder(marker, slot);
+            return System.Array.IndexOf(PartTypes.All, PartType.Engine);
         }
 
-        // The marker draws above the slot area and below the bar fill and the label.
-        private static void AssertOrder(SpriteRenderer marker, SpriteRenderer slot)
+        private int MarkedViewCount()
         {
-            Assert.AreEqual(slot.sortingLayerID, marker.sortingLayerID, "sorting layer");
-            Assert.Greater(marker.sortingOrder, slot.sortingOrder, "above the slot area");
-            Assert.AreEqual(slot.sortingOrder + 1, marker.sortingOrder, "just above the slot area");
-            Assert.Less(marker.sortingOrder, BarFillOrder, "below the bar fill");
-            Assert.Less(marker.sortingOrder, LabelOrder, "below the label");
-        }
-
-        [Test]
-        public void ShipView_AwakeHidesEverySpareMarker()
-        {
-            ShipView view = NewShipView();
-            CallAwake(view);
-            for (int i = 0; i < view.spareMarkers.Length; i++)
+            int n = 0;
+            for (int i = 0; i < GameRules.PartSlotsPerShip; i++)
             {
-                Assert.IsFalse(view.spareMarkers[i].enabled, "marker " + i);
+                PartView pv = shipView.PartViewAt(i);
+                if (pv != null && pv.IsMarked) n++;
             }
+            for (int i = 0; i < inventory.SlotCount; i++)
+            {
+                PartView pv = inventory.PartViewAt(i);
+                if (pv != null && pv.IsMarked) n++;
+            }
+            return n;
+        }
+
+        private int AddToInventory(PartType type, int condition, out Part part)
+        {
+            part = new Part(type, condition);
+            int slot;
+            Assert.IsTrue(run.Moves.Inventory.TryAdd(part, out slot));
+            inventory.Refresh();
+            return slot;
         }
 
         [Test]
-        public void ShipView_SampleSubjectShowsOnlyTheEngineMarker()
+        public void NothingIsMarkedAtStart()
         {
-            ShipView view = NewShipView();
-            CallAwake(view);
-            view.ApplySampleMarker(true);
-            int engine = System.Array.IndexOf(PartTypes.All, PartType.Engine);
-            for (int i = 0; i < view.spareMarkers.Length; i++)
+            Assert.AreEqual(GameRules.PartSlotsPerShip, spawner.PartCount);
+            Assert.AreEqual(0, MarkedViewCount());
+            for (int i = 0; i < GameRules.PartSlotsPerShip; i++)
             {
-                Assert.AreEqual(i == engine, view.spareMarkers[i].enabled, "marker " + i);
+                Assert.IsFalse(shipView.PartViewAt(i).marker.enabled, "marker " + i);
             }
         }
 
         [Test]
-        public void ShipView_SampleNotSubjectShowsNoMarker()
+        public void MarkOnShipPart_ShowsOnlyThatPartsMarker()
         {
-            ShipView view = NewShipView();
-            view.ApplySampleMarker(false);
-            for (int i = 0; i < view.spareMarkers.Length; i++)
+            Part engine = run.Bays.GetShip(0).GetPart(PartType.Engine);
+            spawner.Mark(engine);
+
+            Assert.AreEqual(1, MarkedViewCount());
+            for (int i = 0; i < GameRules.PartSlotsPerShip; i++)
             {
-                Assert.IsFalse(view.spareMarkers[i].enabled, "marker " + i);
+                PartView pv = shipView.PartViewAt(i);
+                Assert.AreEqual(i == EngineSlot(), pv.IsMarked, "slot " + i);
+                Assert.AreEqual(i == EngineSlot(), pv.marker.enabled, "marker " + i);
             }
         }
 
         [Test]
-        public void ShipView_MarkerFrameMatchesExactlyOneSlot()
+        public void MarkOnInventoryPart_ShowsItsMarker()
         {
-            ShipView view = NewShipView();
-            view.slotAreas = new SpriteRenderer[GameRules.PartSlotsPerShip];
-            for (int i = 0; i < view.slotAreas.Length; i++)
-            {
-                SpriteRenderer area = NewRenderer("Slot" + i, true);
-                area.sprite = NewSprite();
-                area.transform.position = new Vector3(i * 3f, i * 2f, 0f);
-                area.transform.localScale = new Vector3(2f, 1f, 1f);
-                area.sortingOrder = SlotAreaOrder;
-                view.slotAreas[i] = area;
-            }
-            for (int i = 0; i < view.spareMarkers.Length; i++)
-            {
-                view.spareMarkers[i].sprite = NewSprite();
-                view.spareMarkers[i].transform.localScale = new Vector3(4f, 4f, 1f);
-                view.spareMarkers[i].sortingOrder = 0;
-            }
+            Part part;
+            int slot = AddToInventory(PartType.Thruster, 80, out part);
+            spawner.Mark(part);
 
-            int engine = System.Array.IndexOf(PartTypes.All, PartType.Engine);
-            view.MarkSpare(PartType.Engine);
-            AssertFrameMatches(view.spareMarkers[engine], view.slotAreas[engine]);
-
-            int thruster = System.Array.IndexOf(PartTypes.All, PartType.Thruster);
-            view.MarkSpare(PartType.Thruster);
-            Assert.IsFalse(view.spareMarkers[engine].enabled);
-            Assert.IsTrue(view.spareMarkers[thruster].enabled);
-            AssertFrameMatches(view.spareMarkers[thruster], view.slotAreas[thruster]);
+            PartView pv = inventory.PartViewAt(slot);
+            Assert.IsNotNull(pv);
+            Assert.IsTrue(pv.IsMarked);
+            Assert.IsTrue(pv.marker.enabled);
+            Assert.AreEqual(1, MarkedViewCount());
         }
 
         [Test]
-        public void ShipView_MarkerOrderIsAboveSlotAreaAndBelowFillAndLabel()
+        public void ANewMarkReplacesTheOldOne()
         {
-            ShipView view = NewShipView();
-            view.slotAreas = new SpriteRenderer[GameRules.PartSlotsPerShip];
-            for (int i = 0; i < view.slotAreas.Length; i++)
-            {
-                SpriteRenderer area = NewRenderer("Slot" + i, true);
-                area.sprite = NewSprite();
-                area.sortingOrder = SlotAreaOrder;
-                view.slotAreas[i] = area;
-                view.spareMarkers[i].sprite = NewSprite();
-                view.spareMarkers[i].sortingOrder = 0;
-            }
+            Part part;
+            int slot = AddToInventory(PartType.Thruster, 80, out part);
+            spawner.Mark(run.Bays.GetShip(0).GetPart(PartType.Engine));
+            spawner.Mark(part);
 
-            view.MarkSpare(PartType.HullPlate);
-            int hull = System.Array.IndexOf(PartTypes.All, PartType.HullPlate);
-            AssertOrder(view.spareMarkers[hull], view.slotAreas[hull]);
+            Assert.IsFalse(shipView.PartViewAt(EngineSlot()).IsMarked);
+            Assert.IsTrue(inventory.PartViewAt(slot).IsMarked);
+            Assert.AreEqual(1, MarkedViewCount());
         }
 
         [Test]
-        public void InventoryView_StartsWithAllTenMarkersHidden()
+        public void MarkFollowsThePartAfterAMove()
         {
-            InventoryView view = NewInventoryView();
-            CallAwake(view);
-            Assert.AreEqual(10, view.slots.Length);
-            for (int i = 0; i < view.slots.Length; i++)
+            Ship ship = run.Bays.GetShip(0);
+            Part engine = ship.GetPart(PartType.Engine);
+            spawner.Mark(engine);
+            PartView before = shipView.PartViewAt(EngineSlot());
+
+            Assert.IsTrue(run.Moves.Move(PartSlot.OnShip(ship, PartType.Engine), PartSlot.InInventoryAny()).Success);
+
+            PartView found = null;
+            for (int i = 0; i < inventory.SlotCount; i++)
             {
-                Assert.IsFalse(view.slots[i].spareMarker.enabled, "marker " + i);
+                PartView pv = inventory.PartViewAt(i);
+                if (pv != null && ReferenceEquals(pv.ShownPart, engine)) found = pv;
             }
+            Assert.IsNotNull(found, "the part is in the inventory now");
+            Assert.AreSame(before, found, "the part keeps its Part object");
+            Assert.IsTrue(found.IsMarked);
+            Assert.IsTrue(found.marker.enabled);
+            Assert.AreEqual(1, MarkedViewCount());
         }
 
         [Test]
-        public void InventoryView_OnlyTheMarkedSlotShowsItsMarker()
+        public void MarkStaysOnThePartWhileDragged()
         {
-            InventoryView view = NewInventoryView();
-            CallAwake(view);
-            view.MarkSpare(3);
-            for (int i = 0; i < view.slots.Length; i++)
-            {
-                Assert.AreEqual(i == 3, view.slots[i].spareMarker.enabled, "marker " + i);
-            }
+            spawner.Mark(run.Bays.GetShip(0).GetPart(PartType.Engine));
+            PartView pv = shipView.PartViewAt(EngineSlot());
 
-            view.MarkSpare(6);
-            for (int i = 0; i < view.slots.Length; i++)
-            {
-                Assert.AreEqual(i == 6, view.slots[i].spareMarker.enabled, "marker " + i);
-            }
+            pv.BeginDrag(pv.transform.position);
+            pv.DragTo(pv.transform.position + new Vector3(2f, 1f, 0f));
 
-            view.ClearSpareMark();
-            for (int i = 0; i < view.slots.Length; i++)
+            Assert.IsTrue(pv.IsMarked);
+            Assert.IsTrue(pv.marker.enabled);
+            Assert.AreSame(pv.transform, pv.marker.transform.parent, "the marker is a child of the part");
+
+            pv.EndDrag();
+            Assert.IsTrue(pv.marker.enabled);
+        }
+
+        [Test]
+        public void ClearMarkHidesEveryMarker()
+        {
+            spawner.Mark(run.Bays.GetShip(0).GetPart(PartType.Engine));
+            spawner.ClearMark();
+
+            Assert.AreEqual(0, MarkedViewCount());
+            Assert.IsNull(spawner.MarkedPart);
+            for (int i = 0; i < GameRules.PartSlotsPerShip; i++)
             {
-                Assert.IsFalse(view.slots[i].spareMarker.enabled, "marker " + i);
+                Assert.IsFalse(shipView.PartViewAt(i).marker.enabled, "marker " + i);
             }
         }
 
         [Test]
-        public void InventoryView_RefreshHidesMarkersThatWereLeftOn()
+        public void MarkOnAPartThatIsBinnedIsDropped()
         {
-            InventoryView view = NewInventoryView();
-            view.Refresh();
-            for (int i = 0; i < view.slots.Length; i++)
-            {
-                Assert.IsFalse(view.slots[i].spareMarker.enabled, "marker " + i);
-            }
+            Part part;
+            int slot = AddToInventory(PartType.Engine, 50, out part);
+            spawner.Mark(part);
+            object result = run.Moves.Bin(PartSlot.InInventory(slot));
+            Assert.IsNotNull(result);
+
+            Assert.IsNull(run.Moves.Inventory.GetPart(slot), "the part is binned");
+            Assert.IsNull(spawner.MarkedPart);
+            Assert.AreEqual(0, MarkedViewCount());
         }
 
         [Test]
-        public void InventoryView_MarkerFrameMatchesExactlyOneSlot()
+        public void PartWithoutAMarkerObject_DoesNotThrow()
         {
-            InventoryView view = NewInventoryView();
-            for (int i = 0; i < view.slots.Length; i++)
-            {
-                SpriteRenderer area = NewRenderer("Area" + i, true);
-                area.sprite = NewSprite();
-                area.transform.position = new Vector3(i * 2f, -i, 0f);
-                area.transform.localScale = new Vector3(1.5f, 0.5f, 1f);
-                area.sortingOrder = SlotAreaOrder;
-                view.slots[i].area = area;
-                view.slots[i].spareMarker.sprite = NewSprite();
-                view.slots[i].spareMarker.transform.localScale = new Vector3(3f, 3f, 1f);
-                view.slots[i].spareMarker.sortingOrder = -1;
-            }
-
-            view.MarkSpare(4);
-            Assert.IsTrue(view.slots[4].spareMarker.enabled);
-            AssertFrameMatches(view.slots[4].spareMarker, view.slots[4].area);
+            GameObject bare = MakeTemplate(false);
+            PartView pv = bare.GetComponent<PartView>();
+            Assert.DoesNotThrow(() => pv.SetMarked(true));
+            Assert.IsTrue(pv.IsMarked);
+            Assert.DoesNotThrow(() => pv.SetMarked(false));
+            Assert.IsFalse(pv.IsMarked);
         }
     }
 }

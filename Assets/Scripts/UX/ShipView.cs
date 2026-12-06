@@ -43,46 +43,6 @@ namespace GoodEnoughRepairs
     }
 
     /// <summary>
-    /// Fits the spare-part marker frame to one part slot. The frame is scaled and
-    /// moved so its bounds equal the bounds of the slot sprite, so it frames
-    /// exactly that slot and nothing wider. It takes the slot's sorting layer and
-    /// draws just above the slot area (area order plus one), so an opaque slot
-    /// area does not cover it, while the slot's bar fill and labels (higher
-    /// orders in the specs) stay on top of it. The frame size is therefore set by
-    /// the slot sprite, not by a number in the spec: the marker sprite only gives
-    /// the look of the frame.
-    /// </summary>
-    public static class MarkerFrame
-    {
-        /// <summary>How far above the slot area the marker is drawn.</summary>
-        public const int OrderAboveSlot = 1;
-
-        /// <summary>Fits the marker to the slot. Does nothing when either has no sprite.</summary>
-        public static void Fit(SpriteRenderer marker, SpriteRenderer slot)
-        {
-            if (marker == null || slot == null) return;
-            if (marker.sprite == null || slot.sprite == null) return;
-
-            Bounds target = slot.bounds;
-            Bounds now = marker.bounds;
-            if (now.size.x <= 0f || now.size.y <= 0f) return;
-
-            Vector3 s = marker.transform.localScale;
-            marker.transform.localScale = new Vector3(
-                s.x * target.size.x / now.size.x,
-                s.y * target.size.y / now.size.y,
-                s.z);
-
-            Vector3 shift = target.center - marker.bounds.center;
-            shift.z = 0f;
-            marker.transform.position += shift;
-
-            marker.sortingLayerID = slot.sortingLayerID;
-            marker.sortingOrder = slot.sortingOrder + OrderAboveSlot;
-        }
-    }
-
-    /// <summary>
     /// Helper that connects the pointer with the sprites on screen: it turns a
     /// screen position (pixels, origin at the bottom left, as the Input System
     /// gives it) into a world point.
@@ -173,7 +133,8 @@ namespace GoodEnoughRepairs
     /// A slot only holds a Part object and hands it over (IPartHost): the part sits
     /// under the slot's anchor (partAnchors) and covers the slot's fixed name
     /// (slotNames). A slot with no Part object shows its fixed name. The bar color
-    /// of a part on a ship follows this ship's required level (BarColorOf).
+    /// of a part on a ship follows this ship's required level (BarColorOf). The
+    /// spare-part marker belongs to the Part object, not to the slot.
     ///
     /// Clicks come from the Input System (the primary pointer, so touch works too).
     /// HandlePress takes a screen position, so tests can call it without a device.
@@ -185,11 +146,6 @@ namespace GoodEnoughRepairs
     ///
     /// slotAreas are the five part slots as drag handles and drop targets, in the
     /// same order. The drag itself is run by InventoryView and moves the Part object.
-    ///
-    /// spareMarkers are five optional marker sprites, same order. All start
-    /// hidden. The HintView turns one on with MarkSpare to point at the marked
-    /// part. The marker is fitted to the bounds of its slot area (MarkerFrame),
-    /// so it frames exactly one slot. It draws just above the slot area.
     ///
     /// The static event Redrawn fires when a ship view shows another ship (or hides
     /// its ship) and when a sample is shown. The PartSpawner follows it.
@@ -225,10 +181,6 @@ namespace GoodEnoughRepairs
         [Header("Drag and drop")]
         [Tooltip("Five part slot sprites, same order. Each is a drag handle (its bounds are the hit area) and a drop target.")]
         public SpriteRenderer[] slotAreas = new SpriteRenderer[GameRules.PartSlotsPerShip];
-
-        [Header("Spare part marker")]
-        [Tooltip("Five marker sprites, same order. Shown by the hint on the marked part's slot and fitted to that slot area's bounds. Optional.")]
-        public SpriteRenderer[] spareMarkers = new SpriteRenderer[GameRules.PartSlotsPerShip];
 
         [Header("Buy and release")]
         [Tooltip("Five buy button sprites, same order. Each is a click area. Active only for an empty or weak slot.")]
@@ -270,12 +222,6 @@ namespace GoodEnoughRepairs
 
         /// <summary>The ship shown now, or null for an empty bay.</summary>
         public Ship CurrentShip { get; private set; }
-
-        // Every spare marker starts hidden.
-        private void Awake()
-        {
-            ClearSpareMark();
-        }
 
         private void OnEnable()
         {
@@ -387,50 +333,18 @@ namespace GoodEnoughRepairs
         /// <summary>
         /// Sample for screenshots: shows the first docked ship of the sample run,
         /// with the sample conditions where given. Only the subject shows the
-        /// spare-part marker, on the engine slot. The ship of the run is not changed.
+        /// spare-part marker, on the Part object of the engine. The ship of the run
+        /// is not changed.
         /// </summary>
         public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
         {
             Ship ship = SampleSupport.DockFirst(run);
             Bind(run.Commands, null);
             Show(ship, SampleSupport.SurplusMargin(balance), conditions);
-            ApplySampleMarker(isSubject);
-        }
+            if (!isSubject) return;
 
-        /// <summary>
-        /// The marker rule of the sample: the subject shows the marker on the
-        /// engine slot, any other view shows none.
-        /// </summary>
-        public void ApplySampleMarker(bool isSubject)
-        {
-            if (isSubject) MarkSpare(PartType.Engine);
-            else ClearSpareMark();
-        }
-
-        /// <summary>
-        /// Shows the spare-part marker on the slot of a part type (and hides any
-        /// other). The marker is fitted to that slot's bounds.
-        /// </summary>
-        public void MarkSpare(PartType type)
-        {
-            ClearSpareMark();
-            int index = Array.IndexOf(PartTypes.All, type);
-            if (index < 0 || spareMarkers == null || index >= spareMarkers.Length) return;
-            SpriteRenderer marker = spareMarkers[index];
-            if (marker == null) return;
-            marker.enabled = true;
-            SpriteRenderer area = slotAreas != null && index < slotAreas.Length ? slotAreas[index] : null;
-            MarkerFrame.Fit(marker, area);
-        }
-
-        /// <summary>Hides every spare-part marker.</summary>
-        public void ClearSpareMark()
-        {
-            if (spareMarkers == null) return;
-            for (int i = 0; i < spareMarkers.Length; i++)
-            {
-                if (spareMarkers[i] != null) spareMarkers[i].enabled = false;
-            }
+            PartSpawner spawner = PartSpawner.FindInScene();
+            if (spawner != null) spawner.Mark(DisplayPart(Array.IndexOf(PartTypes.All, PartType.Engine)));
         }
 
         private void Update()
@@ -542,7 +456,6 @@ namespace GoodEnoughRepairs
         public void Show(Ship ship, int margin, int[] conditionOverrides)
         {
             bool shipChanged = ship != CurrentShip;
-            if (shipChanged) ClearSpareMark();
             surplusMargin = margin;
             SetOverrides(ship, conditionOverrides);
             CurrentShip = ship;

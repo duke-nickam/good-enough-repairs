@@ -59,10 +59,17 @@ namespace GoodEnoughRepairs
     }
 
     /// <summary>
-    /// One Part object: back, condition bar and name. It is the same object, with
-    /// the same size and layout, on a ship slot and in an inventory slot. The
-    /// bar color is given by the place it sits in (the place's rule), the name
-    /// comes from PartLabelView. It decides no game rules and holds no player text.
+    /// One Part object: back, condition bar, name and a spare-part marker. It is
+    /// the same object, with the same size and layout, on a ship slot and in an
+    /// inventory slot. The bar color is given by the place it sits in (the place's
+    /// rule), the name comes from PartLabelView. It decides no game rules and
+    /// holds no player text.
+    ///
+    /// The marker is a child of the part, so it moves with the part wherever it is
+    /// (ship slot, inventory slot or in a drag). It is shown only while the part
+    /// is marked (SetMarked), which the PartSpawner does for the part the hint
+    /// points at. It is optional: with no marker linked, marking changes nothing
+    /// but IsMarked.
     ///
     /// A SortingGroup on the root keeps the part's sprites together, so the whole
     /// part is drawn above or below other things as one. While it is dragged, its
@@ -84,6 +91,9 @@ namespace GoodEnoughRepairs
 
         [Tooltip("Shows the part name (TextMeshPro).")]
         public PartLabelView nameLabel;
+
+        [Tooltip("Optional. The spare-part marker. Shown only while this part is marked by the hint.")]
+        public SpriteRenderer marker;
 
         [Tooltip("How far the sorting order is raised while the part is dragged. Default 100; the Part prefab spec can set it.")]
         public int dragOrderBoost = 100;
@@ -114,6 +124,9 @@ namespace GoodEnoughRepairs
         /// <summary>Bar color given by the place the part is in.</summary>
         public Color BarColor { get; private set; }
 
+        /// <summary>True while this part is the one the hint marks.</summary>
+        public bool IsMarked { get; private set; }
+
         private SortingGroup Group
         {
             get
@@ -132,6 +145,7 @@ namespace GoodEnoughRepairs
             if (captured) return;
             captured = true;
             if (barFill != null) fullBarScale = barFill.transform.localScale;
+            if (marker != null) marker.enabled = IsMarked;
             baseOrder = Group.sortingOrder;
         }
 
@@ -152,6 +166,14 @@ namespace GoodEnoughRepairs
         {
             Host = host;
             HostSlot = host == null ? -1 : slot;
+        }
+
+        /// <summary>Shows or hides the spare-part marker of this part.</summary>
+        public void SetMarked(bool on)
+        {
+            Capture();
+            IsMarked = on;
+            if (marker != null) marker.enabled = on;
         }
 
         /// <summary>
