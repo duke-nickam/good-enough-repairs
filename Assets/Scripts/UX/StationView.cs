@@ -17,7 +17,10 @@ namespace GoodEnoughRepairs
     /// Each bay's ship view (a ShipInBay instance) already sits at its bay's
     /// anchor with the anchor's scale, placed by the builder. This view never
     /// moves or scales it: a docked ship shows where its bay's instance is. An
-    /// empty bay shows its empty box, which sits at the same anchor.
+    /// empty bay shows its empty box, which sits at the same anchor. While a ship
+    /// flies out of a bay, the box stays hidden until the ship has left. The flight
+    /// itself (fly-in, fly-out, holding the next ship back) is run by each ShipView:
+    /// this view just keeps handing it the bay's ship every frame.
     ///
     /// The partSpawner makes the Part objects of the ships and the inventory. It
     /// follows the run and the views through events.
@@ -303,7 +306,8 @@ namespace GoodEnoughRepairs
             GameObject box = EmptyOf(bay);
             if (box != null)
             {
-                bool want = ship == null;
+                // The box waits while a released ship is still flying out of the bay.
+                bool want = ship == null && (v == null || !v.IsFlying);
                 if (box.activeSelf != want) box.SetActive(want);
             }
         }

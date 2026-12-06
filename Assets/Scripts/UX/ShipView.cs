@@ -130,8 +130,19 @@ namespace GoodEnoughRepairs
     /// WarningView to show the warning.
     ///
     /// The ship picture: fighterPicture and freighterPicture are two sprite
-    /// renderers. Only the one that matches the docked ship's type is shown. An
+    /// renderers. Only the one that matches the shown ship's type is shown. An
     /// empty bay shows neither. A picture that is not connected is skipped.
+    ///
+    /// Flight (show layer only): a newly docked ship's picture starts off the left
+    /// screen edge and flies to its pad. The ship's UI group (every direct child of
+    /// this object except the two pictures: panel, parts, buy and release buttons)
+    /// is shown only after it has landed. On release the group hides and the
+    /// picture flies off to the right edge; the picture and ship shown during the
+    /// fly-out are the released ship's. A ship that docks meanwhile in the same bay
+    /// is held back and starts flying in only after the released one has left.
+    /// While a ship flies, this bay refuses drag, buy and release (IsFlying). The
+    /// times are in flightSettings. The screen edges come from the main camera. Without
+    /// a camera (or outside play mode) there is no flight: the ship shows at once.
     ///
     /// The parts themselves are Part objects (PartView) made by the PartSpawner.
     /// A slot only holds a Part object and hands it over (IPartHost): the part sits
@@ -177,6 +188,10 @@ namespace GoodEnoughRepairs
 
         [Tooltip("Picture of a freighter. Shown only while a freighter is docked.")]
         public SpriteRenderer freighterPicture;
+
+        [Header("Flight")]
+        [Tooltip("Fly-in and fly-out times in seconds.")]
+        public ShipFlightSettings flightSettings = new ShipFlightSettings();
 
         [Header("Parts")]
         [Tooltip("Five anchors, in order: engine, hull plate, shield generator, thruster, power core. The Part object of the slot sits under its anchor.")]
@@ -230,8 +245,41 @@ namespace GoodEnoughRepairs
         private Part[] overrideParts;
         private int surplusMargin;
 
+        // flight
+        private ShipFlight flight;
+        private bool edgesFixed;
+        private float edgeLeftX;
+        private float edgeRightX;
+        private Ship pendingShip;
+        private int pendingMargin;
+        private int[] pendingOverrides;
+        private bool homeCaptured;
+        private Vector3 homeFighter;
+        private Vector3 homeFreighter;
+        private readonly List<Transform> groupChildren = new List<Transform>();
+        private readonly List<bool> groupStates = new List<bool>();
+        private bool groupHidden;
+
         /// <summary>The ship shown now, or null for an empty bay.</summary>
         public Ship CurrentShip { get; private set; }
+
+        /// <summary>True while this bay's ship flies in or out. Drag, buy and release are refused.</summary>
+        public bool IsFlying
+        {
+            get { return flight != null && flight.IsLocked; }
+        }
+
+        /// <summary>The phase of this bay's flight.</summary>
+        public FlightPhase FlightState
+        {
+            get { return flight == null ? FlightPhase.Empty : flight.Phase; }
+        }
+
+        /// <summary>True while the ship's UI group (panel, parts, buttons) is hidden for the flight.</summary>
+        public bool UiHidden
+        {
+            get { return groupHidden; }
+        }
 
         private void OnEnable()
         {
@@ -241,6 +289,199 @@ namespace GoodEnoughRepairs
         private void OnDisable()
         {
             active.Remove(this);
+        }
+
+        // ---- flight
+
+        /// <summary>
+        /// Uses fixed world X values for the left and right screen edges instead of
+        /// the camera, and turns the flight on even outside play mode. For tests.
+        /// </summary>
+        public void UseFlightEdges(float leftX, float rightX)
+        {
+            edgesFixed = true;
+            edgeLeftX = leftX;
+            edgeRightX = rightX;
+        }
+
+        private bool FlightAvailable()
+        {
+            if (flightSettings == null) return false;
+            if (edgesFixed) return true;
+            return Application.isPlaying && Camera.main != null;
+        }
+
+        private bool TryGetEdges(out float left, out float right)
+        {
+            if (edgesFixed)
+            {
+                left = edgeLeftX;
+                right = edgeRightX;
+                return true;
+            }
+            left = 0f;
+            right = 0f;
+            Camera cam = Camera.main;
+            if (cam == null) return false;
+            float depth = Mathf.Abs(cam.transform.position.z);
+            left = cam.ViewportToWorldPoint(new Vector3(0f, 0.5f, depth)).x;
+            right = cam.ViewportToWorldPoint(new Vector3(1f, 0.5f, depth)).x;
+            return true;
+        }
+
+        private void EnsureFlight()
+        {
+            if (flight == null) flight = new ShipFlight(flightSettings);
+            CaptureHome();
+        }
+
+        private void CaptureHome()
+        {
+            if (homeCaptured) return;
+            homeCaptured = true;
+            if (fighterPicture != null) homeFighter = fighterPicture.transform.localPosition;
+            if (freighterPicture != null) homeFreighter = freighterPicture.transform.localPosition;
+        }
+
+        private void PutPicturesHome()
+        {
+            if (!homeCaptured) return;
+            if (fighterPicture != null) fighterPicture.transform.localPosition = homeFighter;
+            if (freighterPicture != null) freighterPicture.transform.localPosition = homeFreighter;
+        }
+
+        // Puts both pictures at the flight position, between the edges and the pad.
+        private void PlacePictures()
+        {
+            if (flight == null) return;
+            PlacePicturesAt(flight.Position);
+        }
+
+        // Puts both pictures at a flight position: 0 left edge, 1 pad, 2 right edge.
+        private void PlacePicturesAt(float pos)
+        {
+            float left;
+            float right;
+            if (!TryGetEdges(out left, out right))
+            {
+                PutPicturesHome();
+                return;
+            }
+            PlacePicture(fighterPicture, homeFighter, left, right, pos);
+            PlacePicture(freighterPicture, homeFreighter, left, right, pos);
+        }
+
+        private void PlacePicture(SpriteRenderer picture, Vector3 homeLocal, float left, float right, float pos)
+        {
+            if (picture == null) return;
+            Vector3 pad = transform.TransformPoint(homeLocal);
+            float half = picture.sprite != null
+                ? picture.sprite.bounds.size.x * Mathf.Abs(picture.transform.lossyScale.x) * 0.5f
+                : 0f;
+            float x = pos <= 1f
+                ? Mathf.Lerp(left - half, pad.x, pos)
+                : Mathf.Lerp(pad.x, right + half, pos - 1f);
+            picture.transform.position = new Vector3(x, pad.y, pad.z);
+        }
+
+        // Hides or shows the UI group: every direct child except the two pictures.
+        // The old active states are kept and restored.
+        private void SetGroupVisible(bool visible)
+        {
+            if (visible == !groupHidden) return;
+            if (!visible)
+            {
+                groupChildren.Clear();
+                groupStates.Clear();
+                Transform fp = fighterPicture != null ? fighterPicture.transform : null;
+                Transform gp = freighterPicture != null ? freighterPicture.transform : null;
+                for (int i = 0; i < transform.childCount; i++)
+                {
+                    Transform c = transform.GetChild(i);
+                    if (c == fp || c == gp) continue;
+                    groupChildren.Add(c);
+                    groupStates.Add(c.gameObject.activeSelf);
+                    c.gameObject.SetActive(false);
+                }
+                groupHidden = true;
+            }
+            else
+            {
+                for (int i = 0; i < groupChildren.Count; i++)
+                {
+                    if (groupChildren[i] != null) groupChildren[i].gameObject.SetActive(groupStates[i]);
+                }
+                groupChildren.Clear();
+                groupStates.Clear();
+                groupHidden = false;
+                UpdateSlotNames();
+            }
+        }
+
+        private void BeginArrival()
+        {
+            flight.Arrive();
+            SetGroupVisible(false);
+            PlacePictures();
+        }
+
+        private void BeginDeparture()
+        {
+            flight.Depart();
+            SetGroupVisible(false);
+            PlacePictures();
+        }
+
+        // Leaves flight mode: everything shows at once, as without flight.
+        private void LeaveFlight()
+        {
+            if (flight == null) return;
+            flight.Reset();
+            pendingShip = null;
+            pendingOverrides = null;
+            SetGroupVisible(true);
+            PutPicturesHome();
+        }
+
+        /// <summary>
+        /// Moves the flight on by deltaTime seconds. Update calls it with the frame
+        /// time; tests call it with a chosen time.
+        /// </summary>
+        public void Step(float deltaTime)
+        {
+            if (flight == null || !FlightAvailable()) return;
+            FlightPhase before = flight.Phase;
+            if (before == FlightPhase.Empty || before == FlightPhase.Landed) return;
+
+            flight.Step(deltaTime);
+            FlightPhase after = flight.Phase;
+
+            if (before == FlightPhase.FlyingIn && after == FlightPhase.Landed)
+            {
+                SetGroupVisible(true);
+            }
+            else if (before == FlightPhase.FlyingOut && after != FlightPhase.FlyingOut)
+            {
+                if (after == FlightPhase.FlyingIn && pendingShip != null)
+                {
+                    Ship next = pendingShip;
+                    int margin = pendingMargin;
+                    int[] overrides = pendingOverrides;
+                    pendingShip = null;
+                    pendingOverrides = null;
+                    ShowNow(next, margin, overrides);
+                }
+                else
+                {
+                    pendingShip = null;
+                    pendingOverrides = null;
+                    // The picture ends off the right edge, also when the view hides.
+                    PlacePicturesAt(2f);
+                    ShowNow(null, surplusMargin, null);
+                }
+            }
+
+            if (gameObject.activeSelf) PlacePictures();
         }
 
         // ---- part host
@@ -310,6 +551,8 @@ namespace GoodEnoughRepairs
 
         private void UpdateSlotNames()
         {
+            // While the UI group is hidden for the flight, the names stay hidden too.
+            if (groupHidden) return;
             if (slotNames == null) return;
             for (int i = 0; i < slotNames.Length && i < GameRules.PartSlotsPerShip; i++)
             {
@@ -369,6 +612,7 @@ namespace GoodEnoughRepairs
 
         private void Update()
         {
+            Step(Time.deltaTime);
             RefreshButtons();
 
             UnityEngine.InputSystem.Pointer pointer = UnityEngine.InputSystem.Pointer.current;
@@ -420,12 +664,14 @@ namespace GoodEnoughRepairs
         /// <summary>
         /// A press at a screen position (pixels, origin bottom left). Returns true
         /// when it hit a buy or release button. Does nothing while a warning is
-        /// open, or when the press started a drag in the inventory view. A press on
-        /// an inactive buy button is used up but buys nothing.
+        /// open, while this bay's ship flies, or when the press started a drag in
+        /// the inventory view. A press on an inactive buy button is used up but buys
+        /// nothing.
         /// </summary>
         public bool HandlePress(Vector2 screenPosition)
         {
             if (buyRelease == null || CurrentShip == null || warning == null) return false;
+            if (IsFlying) return false;
             if (warning.IsOpen || WarningView.AnyOpen || InventoryView.AnyDragging) return false;
 
             Vector3 world;
@@ -447,9 +693,10 @@ namespace GoodEnoughRepairs
             return false;
         }
 
-        /// <summary>Index (PartTypes.All order) of the slot under a world point, or -1.</summary>
+        /// <summary>Index (PartTypes.All order) of the slot under a world point, or -1. Always -1 while the ship flies.</summary>
         public int SlotAt(Vector3 world)
         {
+            if (IsFlying) return -1;
             int count = slotAreas == null ? 0 : slotAreas.Length;
             for (int i = 0; i < count && i < GameRules.PartSlotsPerShip; i++)
             {
@@ -472,8 +719,63 @@ namespace GoodEnoughRepairs
         /// screenshot. conditionOverrides has one entry per part slot (PartTypes.All
         /// order): 0-100 to show that condition instead of the part's, or -1 to show
         /// the real part. Pass null to show the real parts. The ship is not changed.
+        ///
+        /// With flight: a new ship starts flying in, null sends the shown ship off
+        /// to the right, and a ship that comes while another flies out is held back
+        /// until that one has left.
         /// </summary>
         public void Show(Ship ship, int margin, int[] conditionOverrides)
+        {
+            if (!FlightAvailable())
+            {
+                LeaveFlight();
+                ShowNow(ship, margin, conditionOverrides);
+                return;
+            }
+
+            EnsureFlight();
+            FlightPhase phase = flight.Phase;
+
+            if (ship == null)
+            {
+                if (phase == FlightPhase.FlyingOut)
+                {
+                    pendingShip = null;
+                    pendingOverrides = null;
+                    flight.CancelPending();
+                    return;
+                }
+                if (phase == FlightPhase.Empty || CurrentShip == null)
+                {
+                    ShowNow(null, margin, conditionOverrides);
+                    return;
+                }
+                // The shown ship leaves. It stays shown (picture only) while it flies.
+                BeginDeparture();
+                return;
+            }
+
+            if (phase == FlightPhase.FlyingOut)
+            {
+                pendingShip = ship;
+                pendingMargin = margin;
+                pendingOverrides = conditionOverrides;
+                flight.Arrive();
+                return;
+            }
+
+            if (ship == CurrentShip)
+            {
+                ShowNow(ship, margin, conditionOverrides);
+                return;
+            }
+
+            ShowNow(ship, margin, conditionOverrides);
+            BeginArrival();
+        }
+
+        // Shows the ship at once, with no flight.
+        private void ShowNow(Ship ship, int margin, int[] conditionOverrides)
         {
             bool shipChanged = ship != CurrentShip;
             surplusMargin = margin;
