@@ -1,28 +1,33 @@
-using System;
+using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
 using UnityEngine;
 
 namespace GoodEnoughRepairs.Tests
 {
+    /// <summary>
+    /// The name of a stored part is shown by its Part object (made by the
+    /// PartSpawner). A filled slot shows its name, an empty one shows none.
+    /// </summary>
     public sealed class InventoryNameTests
     {
-        [Serializable]
+        [System.Serializable]
         private sealed class UiEntry
         {
             public string key = "";
             public string text = "";
         }
 
-        [Serializable]
+        [System.Serializable]
         private sealed class UiFile
         {
             public UiEntry[] entries = new UiEntry[0];
         }
 
         private GameObject root;
+        private GameObject template;
         private InventoryView view;
-        private PartLabelView[] labels;
+        private PartSpawner spawner;
         private Run run;
         private GameDataAsset asset;
         private UiFile uiFile;
@@ -62,23 +67,35 @@ namespace GoodEnoughRepairs.Tests
 
             root = new GameObject("InventoryNameTests");
             view = root.AddComponent<InventoryView>();
-            labels = new PartLabelView[view.slots.Length];
-            for (int i = 0; i < labels.Length; i++)
+            for (int i = 0; i < view.slots.Length; i++)
             {
-                GameObject g = new GameObject("Name" + i);
-                g.transform.SetParent(root.transform);
-                labels[i] = g.AddComponent<PartLabelView>();
-                view.slots[i].nameLabel = labels[i];
+                GameObject anchor = new GameObject("Anchor" + i);
+                anchor.transform.SetParent(root.transform);
+                view.slots[i].partAnchor = anchor.transform;
             }
+
+            // A Part template that stands in for the Part prefab.
+            template = new GameObject("PartTemplate");
+            PartView pv = template.AddComponent<PartView>();
+            GameObject label = new GameObject("Name");
+            label.transform.SetParent(template.transform);
+            pv.nameLabel = label.AddComponent<PartLabelView>();
+
+            spawner = root.AddComponent<PartSpawner>();
+            spawner.partPrefab = template;
+
             view.Bind(run.Moves, balance);
+            spawner.Bind(run, view);
         }
 
         [TearDown]
         public void TearDown()
         {
-            UnityEngine.Object.DestroyImmediate(root);
+            if (spawner != null) spawner.Unbind();
+            Object.DestroyImmediate(root);
+            Object.DestroyImmediate(template);
             TextKeyView.SetShared(null);
-            if (asset != null) UnityEngine.Object.DestroyImmediate(asset);
+            if (asset != null) Object.DestroyImmediate(asset);
         }
 
         // The literal text of the ui_text.json entry, read straight from the file.
@@ -97,6 +114,14 @@ namespace GoodEnoughRepairs.Tests
             return "part_" + PartTypes.Key(type);
         }
 
+        // The name shown in a slot: its Part object's name, or "" for an empty slot.
+        private string NameAt(int slot)
+        {
+            PartView pv = view.PartViewAt(slot);
+            if (pv == null || pv.nameLabel == null) return "";
+            return pv.nameLabel.ShownText;
+        }
+
         private void Put(PartType type, int condition)
         {
             int slot;
@@ -109,16 +134,17 @@ namespace GoodEnoughRepairs.Tests
         {
             Put(PartType.Engine, 50);
             Assert.AreEqual("Engine", Literal(NameKey(PartType.Engine)));
-            Assert.AreEqual(Literal(NameKey(PartType.Engine)), labels[0].ShownText);
-            Assert.IsNotEmpty(labels[0].ShownText);
+            Assert.AreEqual(Literal(NameKey(PartType.Engine)), NameAt(0));
+            Assert.IsNotEmpty(NameAt(0));
         }
 
         [Test]
         public void EmptySlotShowsNoName()
         {
             Put(PartType.Engine, 50);
-            Assert.AreEqual("", labels[1].ShownText);
-            Assert.AreEqual("", labels[9].ShownText);
+            Assert.AreEqual("", NameAt(1));
+            Assert.AreEqual("", NameAt(9));
+            Assert.IsNull(view.PartViewAt(1));
         }
 
         [Test]
@@ -129,20 +155,21 @@ namespace GoodEnoughRepairs.Tests
             string engine = Literal(NameKey(PartType.Engine));
             string thruster = Literal(NameKey(PartType.Thruster));
             Assert.AreNotEqual(engine, thruster);
-            Assert.AreEqual(engine, labels[0].ShownText);
-            Assert.AreEqual(thruster, labels[1].ShownText);
+            Assert.AreEqual(engine, NameAt(0));
+            Assert.AreEqual(thruster, NameAt(1));
             run.Moves.Move(PartSlot.InInventory(0), PartSlot.InInventory(1));
-            Assert.AreEqual(thruster, labels[0].ShownText);
-            Assert.AreEqual(engine, labels[1].ShownText);
+            Assert.AreEqual(thruster, NameAt(0));
+            Assert.AreEqual(engine, NameAt(1));
         }
 
         [Test]
         public void BinClearsName()
         {
             Put(PartType.Engine, 50);
-            Assert.IsNotEmpty(labels[0].ShownText);
+            Assert.IsNotEmpty(NameAt(0));
             run.Moves.Bin(PartSlot.InInventory(0));
-            Assert.AreEqual("", labels[0].ShownText);
+            Assert.AreEqual("", NameAt(0));
+            Assert.IsNull(view.PartViewAt(0));
         }
     }
 }

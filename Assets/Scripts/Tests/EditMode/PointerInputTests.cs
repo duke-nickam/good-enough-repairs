@@ -13,7 +13,8 @@ namespace GoodEnoughRepairs.Tests
     /// turns world points into screen positions, so the tests do not depend on
     /// the window size. The run has no clock today: StartDay docks the ships at
     /// once and a release docks the next ship at once, so every setup is fixed
-    /// by the seed.
+    /// by the seed. A drag moves the Part object (PartView) made by the
+    /// PartSpawner from a template object that stands in for the Part prefab.
     /// </summary>
     public sealed class PointerInputTests
     {
@@ -28,6 +29,7 @@ namespace GoodEnoughRepairs.Tests
         private Texture2D texture;
         private InventoryView inv;
         private WarningView warning;
+        private PartSpawner spawner;
         private ShipView[] shipViews;
         private readonly List<GameObject> objects = new List<GameObject>();
 
@@ -62,12 +64,14 @@ namespace GoodEnoughRepairs.Tests
 
             BuildInventory();
             BuildShipViews();
+            BuildSpawner();
         }
 
         [TearDown]
         public void TearDown()
         {
             if (inv != null) inv.PointerCancel();
+            if (spawner != null) spawner.Unbind();
             if (warning != null) warning.Close();
             if (shipViews != null)
             {
@@ -128,7 +132,9 @@ namespace GoodEnoughRepairs.Tests
             inv = go.AddComponent<InventoryView>();
             for (int i = 0; i < GameRules.InventorySlots; i++)
             {
-                inv.slots[i].area = MakeSprite("Slot" + i, go.transform, new Vector3(i - 4.5f, -3f, 0f), 0.8f);
+                Vector3 pos = new Vector3(i - 4.5f, -3f, 0f);
+                inv.slots[i].area = MakeSprite("Slot" + i, go.transform, pos, 0.8f);
+                inv.slots[i].partAnchor = Make("Anchor" + i, go.transform, pos, 1f).transform;
             }
             inv.binArea = MakeSprite("Bin", go.transform, new Vector3(0f, -6f, 0f), 1f);
             SpriteRenderer panel = MakeSprite("Panel", go.transform, new Vector3(0f, -3f, 0f), 1f);
@@ -146,7 +152,9 @@ namespace GoodEnoughRepairs.Tests
                 ShipView v = go.AddComponent<ShipView>();
                 for (int i = 0; i < GameRules.PartSlotsPerShip; i++)
                 {
-                    v.slotAreas[i] = MakeSprite("Part" + i, go.transform, new Vector3(i - 2f, 3f, 0f), 0.8f);
+                    Vector3 pos = new Vector3(i - 2f, 3f, 0f);
+                    v.slotAreas[i] = MakeSprite("Part" + i, go.transform, pos, 0.8f);
+                    v.partAnchors[i] = Make("Anchor" + i, go.transform, pos, 1f).transform;
                     v.buyButtons[i] = MakeSprite("Buy" + i, go.transform, new Vector3(i - 2f, 2f, 0f), 0.8f);
                 }
                 v.releaseButton = MakeSprite("Release", go.transform, new Vector3(0f, 0.5f, 0f), 0.8f);
@@ -155,6 +163,19 @@ namespace GoodEnoughRepairs.Tests
                 Call(v, "OnEnable");
                 shipViews[k] = v;
             }
+        }
+
+        // The template stands in for the Part prefab. The spawner then makes one
+        // Part object for every part on a ship and in the inventory.
+        private void BuildSpawner()
+        {
+            GameObject template = Make("PartTemplate", null, Vector3.zero, 1f);
+            template.AddComponent<PartView>();
+            GameObject spawnGo = Make("Spawner", null, Vector3.zero, 1f);
+            spawner = spawnGo.AddComponent<PartSpawner>();
+            spawner.partPrefab = template;
+            spawner.Bind(run, inv);
+            Assert.AreEqual(ViewCount * GameRules.PartSlotsPerShip, spawner.PartCount);
         }
 
         private Vector2 ScreenOf(Transform t)
@@ -206,6 +227,12 @@ namespace GoodEnoughRepairs.Tests
             Part stored = run.Moves.Inventory.GetPart(3);
             Assert.IsNotNull(stored);
             Assert.AreEqual(part.Condition, stored.Condition);
+
+            // The Part object moved with it.
+            Assert.IsNull(shipViews[0].PartViewAt(1));
+            PartView moved = inv.PartViewAt(3);
+            Assert.IsNotNull(moved);
+            Assert.AreSame(stored, moved.ShownPart);
         }
 
         [Test]
@@ -218,6 +245,7 @@ namespace GoodEnoughRepairs.Tests
             run.Moves.Move(PartSlot.OnShip(ship, type), PartSlot.InInventory(0));
             Assert.IsNotNull(run.Moves.Inventory.GetPart(0));
             Assert.IsNull(ship.GetPart(type));
+            Assert.IsNotNull(inv.PartViewAt(0));
 
             Drag(ScreenOf(inv.slots[0].area), ScreenOf(shipViews[0].slotAreas[0]));
 
@@ -225,6 +253,8 @@ namespace GoodEnoughRepairs.Tests
             Part back = ship.GetPart(type);
             Assert.IsNotNull(back);
             Assert.AreEqual(part.Condition, back.Condition);
+            Assert.IsNull(inv.PartViewAt(0));
+            Assert.IsNotNull(shipViews[0].PartViewAt(0));
         }
 
         [Test]
@@ -241,6 +271,23 @@ namespace GoodEnoughRepairs.Tests
             {
                 Assert.IsNull(run.Moves.Inventory.GetPart(i), "A binned part must not be in the inventory.");
             }
+            Assert.IsNull(shipViews[0].PartViewAt(2), "The binned part's object is removed.");
+        }
+
+        [Test]
+        public void DragStarted_PartLeavesSlotAndIsRaised()
+        {
+            ShipAt(0);
+            PartView pv = shipViews[0].PartViewAt(0);
+            Assert.IsNotNull(pv);
+
+            Assert.IsTrue(inv.PointerDown(ScreenOf(shipViews[0].slotAreas[0])));
+            Assert.IsTrue(pv.IsDragging);
+            Assert.IsNull(shipViews[0].PartViewAt(0), "The slot it left looks empty.");
+
+            inv.PointerCancel();
+            Assert.IsFalse(pv.IsDragging);
+            Assert.AreSame(pv, shipViews[0].PartViewAt(0));
         }
 
         [Test]
@@ -263,15 +310,18 @@ namespace GoodEnoughRepairs.Tests
             PartType type = PartTypes.All[0];
             Part part = ship.GetPart(type);
             Assert.IsNotNull(part);
-            Transform handle = shipViews[2].slotAreas[0].transform;
-            Vector3 home = handle.localPosition;
+            PartView pv = shipViews[2].PartViewAt(0);
+            Assert.IsNotNull(pv);
+            Transform anchor = shipViews[2].partAnchors[0];
 
             // Drop on the panel, away from the slots: the inventory is full.
             Vector3 panelPoint = new Vector3(5.4f, inv.panelArea.transform.position.y, 0f);
             Drag(ScreenOf(shipViews[2].slotAreas[0]), ScreenOfWorld(panelPoint));
 
             Assert.AreSame(part, ship.GetPart(type));
-            Assert.AreEqual(home, handle.localPosition);
+            Assert.AreSame(pv, shipViews[2].PartViewAt(0));
+            Assert.AreSame(anchor, pv.transform.parent);
+            Assert.AreEqual(Vector3.zero, pv.transform.localPosition);
         }
 
         [Test]
@@ -280,13 +330,16 @@ namespace GoodEnoughRepairs.Tests
             Ship ship = ShipAt(0);
             PartType type = PartTypes.All[0];
             Part part = ship.GetPart(type);
-            Transform handle = shipViews[0].slotAreas[0].transform;
-            Vector3 home = handle.localPosition;
+            PartView pv = shipViews[0].PartViewAt(0);
+            Assert.IsNotNull(pv);
+            Transform anchor = shipViews[0].partAnchors[0];
 
             Drag(ScreenOf(shipViews[0].slotAreas[0]), ScreenOfWorld(new Vector3(-9f, 4f, 0f)));
 
             Assert.AreSame(part, ship.GetPart(type));
-            Assert.AreEqual(home, handle.localPosition);
+            Assert.AreSame(pv, shipViews[0].PartViewAt(0));
+            Assert.AreSame(anchor, pv.transform.parent);
+            Assert.AreEqual(Vector3.zero, pv.transform.localPosition);
         }
 
         // Buy and release clicks

@@ -103,9 +103,9 @@ namespace GoodEnoughRepairs
     }
 
     /// <summary>
-    /// Shared drag helper for sprites. A drag lifts a sprite (and its children)
-    /// above the others and moves it with the pointer. End puts it back exactly
-    /// where it was, which is the snap back of a refused move. No rules here.
+    /// Sprite helper. Hits tells whether a world point is inside a sprite's
+    /// bounds. The old sprite drag of this class is kept for other callers: part
+    /// drags now move the PartView itself.
     /// </summary>
     public sealed class DragVisual
     {
@@ -162,12 +162,18 @@ namespace GoodEnoughRepairs
     }
 
     /// <summary>
-    /// A ship shown with sprites. Put it on a prefab. It shows a ship body and five
-    /// part condition bars (in PartTypes.All order: engine, hull plate, shield
-    /// generator, thruster, power core), a buy button next to each slot and a
-    /// release button. It only displays what it is given and holds no rules: the
-    /// buy buttons are active when the #101 buy preview says CanBuy, and a click
-    /// asks the WarningView to show the warning.
+    /// A ship shown with sprites. Put it on a prefab. It shows a ship body, five
+    /// part slots (in PartTypes.All order: engine, hull plate, shield generator,
+    /// thruster, power core), a buy button next to each slot and a release button.
+    /// It only displays what it is given and holds no rules: the buy buttons are
+    /// active when the #101 buy preview says CanBuy, and a click asks the
+    /// WarningView to show the warning.
+    ///
+    /// The parts themselves are Part objects (PartView) made by the PartSpawner.
+    /// A slot only holds a Part object and hands it over (IPartHost): the part sits
+    /// under the slot's anchor (partAnchors) and covers the slot's fixed name
+    /// (slotNames). A slot with no Part object shows its fixed name. The bar color
+    /// of a part on a ship follows this ship's required level (BarColorOf).
     ///
     /// Clicks come from the Input System (the primary pointer, so touch works too).
     /// HandlePress takes a screen position, so tests can call it without a device.
@@ -177,22 +183,20 @@ namespace GoodEnoughRepairs
     /// All words come from ui_text.json, shown in text elements on the prefab
     /// (TextKeyView). This view sets their numbers.
     ///
-    /// Each bar fill is a SpriteRenderer whose sprite pivot is on the left edge.
-    /// Its X scale at start is the full bar (100%); Show scales it to the part's
-    /// condition and colors it.
-    ///
     /// slotAreas are the five part slots as drag handles and drop targets, in the
-    /// same order. The drag itself is run by InventoryView.
+    /// same order. The drag itself is run by InventoryView and moves the Part object.
     ///
     /// spareMarkers are five optional marker sprites, same order. All start
     /// hidden. The HintView turns one on with MarkSpare to point at the marked
     /// part. The marker is fitted to the bounds of its slot area (MarkerFrame),
-    /// so it frames exactly one slot. It draws just above the slot area and
-    /// below the bar fill and the labels.
+    /// so it frames exactly one slot. It draws just above the slot area.
+    ///
+    /// The static event Redrawn fires when a ship view shows another ship (or hides
+    /// its ship) and when a sample is shown. The PartSpawner follows it.
     /// </summary>
     // Order -100 runs after InventoryView (-110): the drag-before-click rule needs it.
     [DefaultExecutionOrder(-100)]
-    public sealed class ShipView : MonoBehaviour, ISampleView
+    public sealed class ShipView : MonoBehaviour, ISampleView, IPartHost
     {
         private static readonly List<ShipView> active = new List<ShipView>();
 
@@ -202,10 +206,20 @@ namespace GoodEnoughRepairs
             get { return active; }
         }
 
+        /// <summary>Fires after any ship view changed the ship it shows (or a sample was shown).</summary>
+        public static event Action Redrawn;
+
         [Header("Sprites")]
         public SpriteRenderer body;
 
-        [Tooltip("Five bar fills, in order: engine, hull plate, shield generator, thruster, power core.")]
+        [Header("Parts")]
+        [Tooltip("Five anchors, in order: engine, hull plate, shield generator, thruster, power core. The Part object of the slot sits under its anchor.")]
+        public Transform[] partAnchors = new Transform[GameRules.PartSlotsPerShip];
+
+        [Tooltip("Five fixed slot name objects, same order. Shown while the slot has no Part object, hidden while a part covers it.")]
+        public GameObject[] slotNames = new GameObject[GameRules.PartSlotsPerShip];
+
+        [Tooltip("Legacy. The old bar fill sprites, kept only so older specs and editor tools still compile and link. The Part draws the bar now. This view does not use them.")]
         public SpriteRenderer[] barFills = new SpriteRenderer[GameRules.PartSlotsPerShip];
 
         [Header("Drag and drop")]
@@ -248,9 +262,11 @@ namespace GoodEnoughRepairs
         [Tooltip("Blue by default. Switch to purple if the ship art is blue.")]
         public Color surplusColor = BarColors.Surplus;
 
-        private Vector3[] fullScales;
         private BuyRelease buyRelease;
         private WarningView warning;
+        private readonly PartSlotHolder holder = new PartSlotHolder();
+        private Part[] overrideParts;
+        private int surplusMargin;
 
         /// <summary>The ship shown now, or null for an empty bay.</summary>
         public Ship CurrentShip { get; private set; }
@@ -269,6 +285,83 @@ namespace GoodEnoughRepairs
         private void OnDisable()
         {
             active.Remove(this);
+        }
+
+        // ---- part host
+
+        /// <summary>The anchor of a slot. Falls back to this view's own object.</summary>
+        public Transform PartAnchor(int slot)
+        {
+            if (partAnchors != null && slot >= 0 && slot < partAnchors.Length && partAnchors[slot] != null)
+            {
+                return partAnchors[slot];
+            }
+            return transform;
+        }
+
+        /// <summary>Puts a Part object in a slot. It covers the slot's fixed name.</summary>
+        public void Attach(int slot, PartView part)
+        {
+            if (part == null || slot < 0 || slot >= GameRules.PartSlotsPerShip) return;
+            if (part.Host != null && PartView.IsAlive(part.Host)) part.Host.Detach(part);
+
+            holder.Set(slot, part);
+            Transform t = part.transform;
+            t.SetParent(PartAnchor(slot), false);
+            t.localPosition = Vector3.zero;
+            t.localRotation = Quaternion.identity;
+            t.localScale = Vector3.one;
+            part.SetHost(this, slot);
+            UpdateSlotNames();
+        }
+
+        /// <summary>Lets go of a Part object. Its slot looks empty and shows its name.</summary>
+        public void Detach(PartView part)
+        {
+            if (part == null) return;
+            holder.Remove(part);
+            if (ReferenceEquals(part.Host, this)) part.SetHost(null, -1);
+            UpdateSlotNames();
+        }
+
+        /// <summary>The Part object in a slot (PartTypes.All order), or null.</summary>
+        public PartView PartViewAt(int slot)
+        {
+            return holder.Get(slot);
+        }
+
+        /// <summary>
+        /// The part to show in a slot: the ship's part, or the sample part when a
+        /// sample condition is shown. Null for an empty slot or an empty bay.
+        /// </summary>
+        public Part DisplayPart(int slot)
+        {
+            if (CurrentShip == null || slot < 0 || slot >= GameRules.PartSlotsPerShip) return null;
+            if (overrideParts != null && slot < overrideParts.Length && overrideParts[slot] != null)
+            {
+                return overrideParts[slot];
+            }
+            return CurrentShip.GetPart(PartTypes.All[slot]);
+        }
+
+        /// <summary>Bar color of a part on this ship: the rule of this ship's required level.</summary>
+        public Color BarColorOf(Part part)
+        {
+            if (CurrentShip == null) return belowColor;
+            BarBandKind band = BarBand.Of(part, CurrentShip.RequiredLevel, surplusMargin);
+            return BarColors.ColorOf(band, belowColor, passesColor, surplusColor);
+        }
+
+        private void UpdateSlotNames()
+        {
+            if (slotNames == null) return;
+            for (int i = 0; i < slotNames.Length && i < GameRules.PartSlotsPerShip; i++)
+            {
+                GameObject go = slotNames[i];
+                if (go == null) continue;
+                bool want = holder.Get(i) == null;
+                if (go.activeSelf != want) go.SetActive(want);
+            }
         }
 
         /// <summary>
@@ -446,104 +539,75 @@ namespace GoodEnoughRepairs
         /// order): 0-100 to show that condition instead of the part's, or -1 to show
         /// the real part. Pass null to show the real parts. The ship is not changed.
         /// </summary>
-        public void Show(Ship ship, int surplusMargin, int[] conditionOverrides)
+        public void Show(Ship ship, int margin, int[] conditionOverrides)
         {
-            if (ship != CurrentShip) ClearSpareMark();
+            bool shipChanged = ship != CurrentShip;
+            if (shipChanged) ClearSpareMark();
+            surplusMargin = margin;
+            SetOverrides(ship, conditionOverrides);
             CurrentShip = ship;
+
             if (ship == null)
             {
                 if (gameObject.activeSelf) gameObject.SetActive(false);
+                if (shipChanged && Redrawn != null) Redrawn();
                 return;
             }
             if (!gameObject.activeSelf) gameObject.SetActive(true);
 
-            CaptureScales();
             UpdateTexts(ship);
-
-            PartType[] types = PartTypes.All;
-            int count = barFills == null ? 0 : barFills.Length;
-            for (int i = 0; i < types.Length && i < count; i++)
-            {
-                SpriteRenderer fill = barFills[i];
-                if (fill == null) continue;
-
-                Part part = ship.GetPart(types[i]);
-                bool overridden = conditionOverrides != null && i < conditionOverrides.Length &&
-                    conditionOverrides[i] >= Part.MinCondition;
-
-                int condition;
-                BarBandKind band;
-                if (overridden)
-                {
-                    condition = Mathf.Clamp(conditionOverrides[i], Part.MinCondition, Part.MaxCondition);
-                    band = BarBand.Of(condition, ship.RequiredLevel, surplusMargin);
-                }
-                else
-                {
-                    condition = part == null ? Part.MinCondition : part.Condition;
-                    band = BarBand.Of(part, ship.RequiredLevel, surplusMargin);
-                }
-                float fraction = Mathf.Clamp01(condition / (float)Part.MaxCondition);
-
-                Vector3 full = fullScales[i];
-                fill.transform.localScale = new Vector3(full.x * fraction, full.y, full.z);
-                fill.color = BarColors.ColorOf(band, belowColor, passesColor, surplusColor);
-            }
-
+            UpdateSlotNames();
             RefreshButtons();
+
+            if ((shipChanged || conditionOverrides != null) && Redrawn != null) Redrawn();
+        }
+
+        private void SetOverrides(Ship ship, int[] conditionOverrides)
+        {
+            if (ship == null || conditionOverrides == null)
+            {
+                overrideParts = null;
+                return;
+            }
+            overrideParts = new Part[GameRules.PartSlotsPerShip];
+            for (int i = 0; i < overrideParts.Length; i++)
+            {
+                if (i < conditionOverrides.Length && conditionOverrides[i] >= Part.MinCondition)
+                {
+                    int condition = Mathf.Clamp(conditionOverrides[i], Part.MinCondition, Part.MaxCondition);
+                    overrideParts[i] = new Part(PartTypes.All[i], condition);
+                }
+            }
         }
 
         /// <summary>
-        /// World bounds of the ship's content: the body and all bar fills at full
-        /// length (so the bounds do not change with the conditions shown). The one
-        /// place that defines what "the ship" covers when it is centered. Returns
-        /// false when there is nothing to measure.
+        /// World bounds of the ship's content: the body and the five slot areas
+        /// (static sprites, so the bounds do not change with the parts shown). The
+        /// one place that defines what "the ship" covers when it is centered.
+        /// Returns false when there is nothing to measure.
         /// </summary>
         public bool TryGetContentBounds(out Bounds bounds)
         {
             bounds = new Bounds(transform.position, Vector3.zero);
             bool any = false;
+            Encapsulate(ref bounds, ref any, body);
+            int count = slotAreas == null ? 0 : slotAreas.Length;
+            for (int i = 0; i < count; i++) Encapsulate(ref bounds, ref any, slotAreas[i]);
+            return any;
+        }
 
-            if (body != null && body.sprite != null)
+        private static void Encapsulate(ref Bounds bounds, ref bool any, SpriteRenderer sr)
+        {
+            if (sr == null || sr.sprite == null) return;
+            if (!any)
             {
-                bounds = body.bounds;
+                bounds = sr.bounds;
                 any = true;
             }
-
-            CaptureScales();
-            int count = barFills == null ? 0 : barFills.Length;
-            for (int i = 0; i < count; i++)
+            else
             {
-                SpriteRenderer fill = barFills[i];
-                if (fill == null || fill.sprite == null) continue;
-
-                Transform ft = fill.transform;
-                Matrix4x4 parentToWorld = ft.parent == null ? Matrix4x4.identity : ft.parent.localToWorldMatrix;
-                Matrix4x4 fullToWorld = parentToWorld *
-                    Matrix4x4.TRS(ft.localPosition, ft.localRotation, fullScales[i]);
-
-                Bounds local = fill.sprite.bounds;
-                Vector3 c = local.center;
-                Vector3 e = local.extents;
-                for (int sx = -1; sx <= 1; sx += 2)
-                {
-                    for (int sy = -1; sy <= 1; sy += 2)
-                    {
-                        Vector3 corner = fullToWorld.MultiplyPoint3x4(
-                            new Vector3(c.x + sx * e.x, c.y + sy * e.y, c.z));
-                        if (!any)
-                        {
-                            bounds = new Bounds(corner, Vector3.zero);
-                            any = true;
-                        }
-                        else
-                        {
-                            bounds.Encapsulate(corner);
-                        }
-                    }
-                }
+                bounds.Encapsulate(sr.bounds);
             }
-            return any;
         }
 
         /// <summary>
@@ -558,17 +622,6 @@ namespace GoodEnoughRepairs
             Vector3 offset = worldPoint - bounds.center;
             offset.z = 0f;
             transform.position += offset;
-        }
-
-        private void CaptureScales()
-        {
-            if (fullScales != null && barFills != null && fullScales.Length == barFills.Length) return;
-            int count = barFills == null ? 0 : barFills.Length;
-            fullScales = new Vector3[count];
-            for (int i = 0; i < count; i++)
-            {
-                fullScales[i] = barFills[i] == null ? Vector3.one : barFills[i].transform.localScale;
-            }
         }
     }
 }

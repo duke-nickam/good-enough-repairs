@@ -19,6 +19,9 @@ namespace GoodEnoughRepairs
     /// moves or scales it: a docked ship shows where its bay's instance is. An
     /// empty bay shows its empty box, which sits at the same anchor.
     ///
+    /// The partSpawner makes the Part objects of the ships and the inventory. It
+    /// follows the run and the views through events.
+    ///
     /// For the builder's screenshots this view is also an ISampleView: every ship
     /// view shows a sample ship, so the sample hides the empty box of each bay that
     /// has a ship view and sets the bay numbers of the box texts. Play is not changed.
@@ -63,6 +66,12 @@ namespace GoodEnoughRepairs
         /// run's move and bin commands, and runs the drag and drop.
         /// </summary>
         public InventoryView inventoryView;
+
+        /// <summary>
+        /// Optional part spawner prefab instance. It makes and removes the Part
+        /// objects of the ships and the inventory from the run's events.
+        /// </summary>
+        public PartSpawner partSpawner;
 
         /// <summary>
         /// Optional warning dialog prefab instance. When assigned, it gets the run's
@@ -166,6 +175,7 @@ namespace GoodEnoughRepairs
             newRun.Commands.PartBought += OnPartBought;
 
             if (inventoryView != null) inventoryView.Bind(newRun.Moves, balance);
+            if (partSpawner != null) partSpawner.Bind(newRun, inventoryView);
             if (warningView != null) warningView.Bind(newRun.Commands, content);
             for (int bay = 0; bay < GameRules.DockingBays; bay++)
             {
@@ -250,6 +260,7 @@ namespace GoodEnoughRepairs
             if (run == null) return;
             Unsubscribe();
             run.Commands.PartBought -= OnPartBought;
+            if (partSpawner != null) partSpawner.Unbind();
             if (hintView != null) hintView.Unbind();
             if (dayStartView != null) dayStartView.Unbind();
             if (runEndView != null) runEndView.Unbind();

@@ -1,0 +1,32 @@
+{
+  "prefabPath": "Assets/Prefabs/UX/Part.prefab",
+  "sprites": [
+    { "key": "box", "path": "Assets/Prefabs/UX/PartArt/PlaceholderBox.png",
+      "pivotX": 0.5, "pivotY": 0.5, "pixelsPerUnit": 4 },
+    { "key": "barLeft", "path": "Assets/Prefabs/UX/PartArt/PlaceholderBarLeft.png",
+      "pivotX": 0, "pivotY": 0.5, "pixelsPerUnit": 4 }
+  ],
+  "root": { "name": "Part", "components": [ "PartView" ] },
+  "objects": [
+    { "name": "Back", "sprite": "box", "color": "#59606C", "sortingOrder": 0,
+      "posX": 0, "posY": 0, "scaleX": 2.6, "scaleY": 0.42 },
+    { "name": "BarTrack", "sprite": "barLeft", "color": "track", "sortingOrder": 1,
+      "posX": -1.15, "posY": -0.1, "scaleX": 2.3, "scaleY": 0.12 },
+    { "name": "BarFill", "sprite": "barLeft", "sortingOrder": 2,
+      "posX": -1.15, "posY": -0.1, "scaleX": 2.3, "scaleY": 0.08 },
+    { "name": "Name", "textMeshPro": true, "components": [ "PartLabelView" ],
+      "sortingOrder": 3, "textColor": "#FFFFFF",
+      "posX": 0, "posY": 0.08, "textWidth": 2.3, "textHeight": 0.2,
+      "textSize": 0.14, "textAlign": "left" }
+  ],
+  "links": [
+    { "owner": "Part", "component": "PartView", "field": "back", "index": -1,
+      "target": "Back", "targetType": "SpriteRenderer" },
+    { "owner": "Part", "component": "PartView", "field": "barFill", "index": -1,
+      "target": "BarFill", "targetType": "SpriteRenderer" },
+    { "owner": "Part", "component": "PartView", "field": "nameLabel", "index": -1,
+      "target": "Name", "targetType": "PartLabelView" },
+    { "owner": "Name", "component": "PartLabelView", "field": "label", "index": -1,
+      "target": "Name", "targetType": "TextMeshPro" }
+  ]
+}
