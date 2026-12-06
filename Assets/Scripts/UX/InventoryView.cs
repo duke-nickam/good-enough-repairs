@@ -6,8 +6,8 @@ namespace GoodEnoughRepairs
     /// <summary>
     /// The parts of one inventory slot on the panel prefab. A plain data class, so
     /// it can live in this file. Every field is optional. The slot keeps only what
-    /// is its own: the area, where a Part object sits, the bar area for the marks,
-    /// the marks and the spare marker. The bar fill and the name belong to the Part.
+    /// is its own: the area, where a Part object sits, the bar area for the marks
+    /// and the marks. The bar fill, the name and the spare marker belong to the Part.
     /// </summary>
     [Serializable]
     public sealed class InventorySlotRefs
@@ -26,9 +26,6 @@ namespace GoodEnoughRepairs
 
         [Tooltip("Mark at the fighter's required level. Same parent as the bar area.")]
         public Transform fighterMark;
-
-        [Tooltip("Optional. Marker shown by the hint when the marked part is in this slot. Fitted to the area sprite's bounds.")]
-        public SpriteRenderer spareMarker;
     }
 
     /// <summary>
@@ -50,10 +47,6 @@ namespace GoodEnoughRepairs
     /// back. The panel redraws on the PartMoved and PartBinned events.
     ///
     /// The static event Redrawn fires after every redraw. The PartSpawner follows it.
-    ///
-    /// Spare markers all start hidden, and every redraw hides them again except
-    /// the one of the slot marked as spare. That marker is fitted to its slot's
-    /// area sprite (MarkerFrame).
     ///
     /// Bar marks: a mark is placed at the bar area's X + its X scale * level / 100,
     /// so the bar area sprite must be 1 world unit wide at scale 1.
@@ -88,7 +81,6 @@ namespace GoodEnoughRepairs
         private PartView dragPart;
         private bool dragging;
         private PartSlot dragSource;
-        private int spareIndex = -1;
         private readonly PartSlotHolder holder = new PartSlotHolder();
 
         private static InventorySlotRefs[] MakeSlots()
@@ -96,22 +88,6 @@ namespace GoodEnoughRepairs
             InventorySlotRefs[] result = new InventorySlotRefs[GameRules.InventorySlots];
             for (int n = 0; n < result.Length; n++) result[n] = new InventorySlotRefs();
             return result;
-        }
-
-        // Every spare marker starts hidden.
-        private void Awake()
-        {
-            HideSpareMarkers();
-        }
-
-        private void HideSpareMarkers()
-        {
-            int count = slots == null ? 0 : slots.Length;
-            for (int i = 0; i < count; i++)
-            {
-                InventorySlotRefs s = slots[i];
-                if (s != null && s.spareMarker != null) s.spareMarker.enabled = false;
-            }
         }
 
         // ---- part host
@@ -203,25 +179,30 @@ namespace GoodEnoughRepairs
         /// <summary>
         /// Sample for screenshots. Only the subject shows content: the five parts of
         /// the sample ship go into inventory slots 1-5, with the sample conditions
-        /// where given, and the spare-part marker on slot 1. A view that is not the
-        /// subject is left as it is.
+        /// where given, and the spare-part marker on the Part object of slot 1. A
+        /// view that is not the subject is left as it is.
         /// </summary>
         public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
         {
             if (!isSubject) return;
             Ship ship = SampleSupport.DockFirst(run);
             PartType[] types = PartTypes.All;
+            Part first = null;
             for (int i = 0; i < types.Length; i++)
             {
                 Part real = ship.GetPart(types[i]);
                 int condition = conditions != null && i < conditions.Length && conditions[i] >= 0
                     ? conditions[i]
                     : (real == null ? 0 : real.Condition);
+                Part sample = new Part(types[i], condition);
                 int slot;
-                run.Moves.Inventory.TryAdd(new Part(types[i], condition), out slot);
+                run.Moves.Inventory.TryAdd(sample, out slot);
+                if (i == 0) first = sample;
             }
             Bind(run.Moves, balance);
-            MarkSpare(0);
+
+            PartSpawner spawner = PartSpawner.FindInScene();
+            if (spawner != null) spawner.Mark(first);
         }
 
         /// <summary>Nothing to center.</summary>
@@ -229,37 +210,14 @@ namespace GoodEnoughRepairs
         {
         }
 
-        /// <summary>Shows the spare-part marker on one inventory slot (and hides any other).</summary>
-        public void MarkSpare(int slotIndex)
-        {
-            spareIndex = slotIndex;
-            Refresh();
-        }
-
-        /// <summary>Hides the spare-part marker.</summary>
-        public void ClearSpareMark()
-        {
-            spareIndex = -1;
-            Refresh();
-        }
-
-        /// <summary>Redraws the markers and the bar marks, then tells the spawner (Redrawn).</summary>
+        /// <summary>Redraws the bar marks, then tells the spawner (Redrawn).</summary>
         public void Refresh()
         {
-            // All markers off first, then only the marked slot's marker on.
-            HideSpareMarkers();
             int count = slots == null ? 0 : slots.Length;
             for (int i = 0; i < count; i++)
             {
                 InventorySlotRefs s = slots[i];
-                if (s == null) continue;
-
-                if (s.spareMarker != null && i == spareIndex)
-                {
-                    s.spareMarker.enabled = true;
-                    MarkerFrame.Fit(s.spareMarker, s.area);
-                }
-                PlaceMarks(s);
+                if (s != null) PlaceMarks(s);
             }
             if (Redrawn != null) Redrawn();
         }

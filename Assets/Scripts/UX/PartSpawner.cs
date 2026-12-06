@@ -16,6 +16,12 @@ namespace GoodEnoughRepairs
     /// the views show and brings the Part objects in line. It holds no rules and
     /// no copy of the state: it works from the Part objects of the game.
     ///
+    /// It alone knows which Part object shows which part (Find), so it also marks
+    /// the part the hint points at: Mark shows the marker of that part's Part
+    /// object and hides every other. At most one part is marked. A mark on a part
+    /// that is gone (binned, or gone with its ship) is dropped on the next
+    /// reconcile.
+    ///
     /// It alone holds the Part prefab (partPrefab, with PartView on its root).
     /// It is an ISampleView, so the builder's screenshots show parts too: a sample
     /// subscribes it to the Redrawn events and draws what the views show.
@@ -37,6 +43,7 @@ namespace GoodEnoughRepairs
         private InventoryView inventory;
         private Run run;
         private bool subscribed;
+        private Part marked;
 
         /// <summary>How many Part objects exist now.</summary>
         public int PartCount
@@ -45,6 +52,45 @@ namespace GoodEnoughRepairs
             {
                 views.RemoveAll(v => v == null);
                 return views.Count;
+            }
+        }
+
+        /// <summary>The part that is marked now, or null.</summary>
+        public Part MarkedPart
+        {
+            get { return marked; }
+        }
+
+        /// <summary>The part spawner of the open scene, or null.</summary>
+        public static PartSpawner FindInScene()
+        {
+            return FindFirstObjectByType<PartSpawner>();
+        }
+
+        /// <summary>
+        /// Marks a part: its Part object shows the spare-part marker, every other
+        /// hides it. Null clears the mark. A part with no Part object yet is marked
+        /// as soon as its object is made.
+        /// </summary>
+        public void Mark(Part part)
+        {
+            marked = part;
+            ApplyMark();
+        }
+
+        /// <summary>Hides the marker on every part.</summary>
+        public void ClearMark()
+        {
+            Mark(null);
+        }
+
+        private void ApplyMark()
+        {
+            for (int i = 0; i < views.Count; i++)
+            {
+                PartView v = views[i];
+                if (v == null) continue;
+                v.SetMarked(marked != null && ReferenceEquals(v.ShownPart, marked));
             }
         }
 
@@ -75,9 +121,10 @@ namespace GoodEnoughRepairs
             Clear();
         }
 
-        /// <summary>Removes every Part object.</summary>
+        /// <summary>Removes every Part object (and the mark).</summary>
         public void Clear()
         {
+            marked = null;
             for (int i = 0; i < views.Count; i++) Remove(views[i]);
             views.Clear();
         }
@@ -164,7 +211,8 @@ namespace GoodEnoughRepairs
         /// Brings the Part objects in line with what the views show: one Part object
         /// for every part on a shown ship and in the inventory, each in its slot with
         /// the bar color of its place. A dragged part keeps its drag and its slot
-        /// stays empty. Objects for parts that are gone are removed.
+        /// stays empty. Objects for parts that are gone are removed, and so is a
+        /// mark on a part that is gone.
         /// </summary>
         public void Reconcile()
         {
@@ -228,6 +276,9 @@ namespace GoodEnoughRepairs
                 Remove(views[i]);
                 views.RemoveAt(i);
             }
+
+            ApplyMark();
+            if (marked != null && Find(marked) == null) marked = null;
         }
 
         private PartView Find(Part part)
