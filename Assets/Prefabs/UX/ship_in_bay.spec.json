@@ -13,9 +13,9 @@
   "root": { "name": "ShipInBay", "components": [ "ShipView" ] },
   "objects": [
     { "name": "FighterPicture", "sprite": "fighter", "sortingOrder": -5,
-      "posX": 0, "posY": -3.5 },
+      "posX": 0, "posY": -3.855 },
     { "name": "FreighterPicture", "sprite": "freighter", "sortingOrder": -5,
-      "posX": 0, "posY": -3.5 },
+      "posX": 0, "posY": -3.855 },
     { "name": "Body", "sprite": "box", "color": "#73849A", "sortingOrder": 0,
       "posY": 0.9, "scaleX": 3, "scaleY": 1.4 },
     { "name": "SlotArea_Engine", "sprite": "box", "color": "#FFFFFF33", "sortingOrder": -2,
