@@ -19,7 +19,7 @@
       "posX": 0, "posY": 0.08, "textWidth": 2.3, "textHeight": 0.2,
       "textSize": 0.14, "textAlign": "left" },
     { "name": "Marker", "sprite": "box", "color": "#FFD23F", "sortingOrder": 4,
-      "posX": -1.22, "posY": 0, "scaleX": 0.16, "scaleY": 0.42 }
+      "posX": -1.18, "posY": 0, "scaleX": 0.24, "scaleY": 0.42 }
   ],
   "links": [
     { "owner": "Part", "component": "PartView", "field": "back", "index": -1,
