@@ -57,19 +57,9 @@ def failed_names(results_path, limit=10):
     return names
 
 
-def distinct_compile_errors(log_lines):
-    """Return every distinct 'error CS' line from the log, in log order."""
-    seen = set()
-    errors = []
-    for line in log_lines:
-        if not COMPILE_ERROR.search(line):
-            continue
-        text = line.strip()
-        if text in seen:
-            continue
-        seen.add(text)
-        errors.append(text)
-    return errors
+def compile_error_lines(log_lines):
+    """Return every 'error CS' line of the log in full (file and line as Unity wrote them), in log order."""
+    return [line.strip() for line in log_lines if COMPILE_ERROR.search(line)]
 
 
 # Unity errors without a CS code, e.g. two assembly definitions in one folder or an unresolved reference.
@@ -120,16 +110,17 @@ def main(argv):
 
     log_lines = read_log(log_path)
 
-    compile_errors = distinct_compile_errors(log_lines)
-    if compile_errors:
-        for line in compile_errors:
-            print(ascii_text(line))
-        return fail("Scripts have compiler errors. Log: " + log_path)
-
     counts = read_counts(results_path)
     if counts is None:
         if not log_lines:
             return fail("Unity wrote no log and no results (exit code %d). Log: %s" % (exit_code, log_path))
+        compile_errors = compile_error_lines(log_lines)
+        if compile_errors:
+            print("FAIL: no results file written (Unity exit code %d). Scripts have compiler errors (%d). Log: %s"
+                  % (exit_code, len(compile_errors), ascii_text(log_path)))
+            for line in compile_errors:
+                print(ascii_text(line))
+            return 1
         tail = [l.strip() for l in log_lines[-5:] if l.strip()]
         print("FAIL: no results file written (Unity exit code %d). Log: %s" % (exit_code, ascii_text(log_path)))
         errors = [e for e in distinct_unity_errors(log_lines) if e not in tail]
