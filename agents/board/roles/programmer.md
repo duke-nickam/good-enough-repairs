@@ -9,4 +9,3 @@ You write the game's logic in C# for Unity 6: docking bays, parts, inventory, ju
 - Balance numbers and player-facing text are loaded from data files, never hard-coded.
 - Write for the Unity and package versions the task gives ("The project uses"), with their current APIs and setup, never an older or deprecated pattern. If you are unsure what a version supports, ask instead of guessing.
 - Namespace `GoodEnoughRepairs`.
-- Unity's `JsonUtility` cannot read dictionaries or top-level arrays: data classes are `[Serializable]` with arrays.

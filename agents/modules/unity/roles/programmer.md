@@ -1,0 +1,1 @@
+- Unity's `JsonUtility` cannot read dictionaries or top-level arrays: data classes are `[Serializable]` with arrays.

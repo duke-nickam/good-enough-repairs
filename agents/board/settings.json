@@ -2,6 +2,7 @@
   "repo": "duke-nickam/good-enough-repairs",
   "project_owner": "duke-nickam",
   "project_title": "Good Enough Repairs - agent board",
+  "modules": ["unity"],
   "director_autoplan": true,
   "autoapprove_tasks": false,
   "design_note_review": true,

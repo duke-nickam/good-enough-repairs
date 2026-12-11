@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import tempfile
 
+import modules
+
 from .model import AGENTS, CHECK_RE
 
 ROLES = pathlib.Path(__file__).resolve().parent / "roles"
@@ -36,24 +38,17 @@ A task depends on every task that writes a file its checks or Reads use; a folde
 check should not need another task's file, give the check only this task's own files. Never list a file
 in docs/ (the designer's) as a file to write, except in docs/crew/ (the crew's own documents, which the designer
 approves), and nothing in agents/board/ or .github/. To move or delete a file, list its old path in
-files too: the agent deletes it. Every task that writes C# lists the check "python agents/checks/editmode.py ."
-(Unity compiles the project and runs its EditMode tests), once that script exists.
-Who reviews whom copies a studio: every task that writes code (C#, or a script in agents/checks/) is reviewed by
-lead_programmer; the technical_artist's tasks are reviewed by the ux_designer from screenshots. The programmer
-writes the unit tests (EditMode) with its code, and the editor tools, such as the builder tool; the
-qa_automation_engineer writes bots, the simulation and check scripts; the qa_playtester tests as a player and never
-reads code. The technical_artist does not program: it writes specs (JSON) that the programmer's builder tool turns
-into scenes and prefabs, and a check runs the tool in Unity; list the scene or prefab in no task's files.
-Everything the player sees (panels, screens, ships, parts, bars) is a prefab from a spec, never built in code at
-runtime: the programmer writes the view script and extends the builder tool if the spec needs something new, then a
-technical_artist task writes the spec, depending on it. Only the programmer and the qa_automation_engineer write code
-(C#, or a script in agents/checks/); the ux_designer designs and reviews, it never writes code. Such a
-check prints "MADE: <path>" for each file Unity made (the runner commits them) and "SCREENSHOT: <absolute path>"
+files too: the agent deletes it.
+Who reviews whom copies a studio: every task that writes code (the project's source code, or a script in
+agents/checks/) is reviewed by lead_programmer. The programmer writes the unit tests with its code, and the editor
+tools; the qa_automation_engineer writes bots, the simulation and check scripts; the qa_playtester tests as a player
+and never reads code. Only the programmer and the qa_automation_engineer write code; the ux_designer designs and
+reviews, it never writes code. A check that takes screenshots for the review prints "SCREENSHOT: <absolute path>"
 for each screenshot it took.
 screenshots: when the result is judged from a picture, list every screenshot the review needs; the runner gives the
-review exactly these, taken in this check or still current from an earlier one. A name is the "screenshot" value of
-a spec (a spec the plan writes may add one: <spec name>.png). A task with no picture to judge lists none. The
-task's checks must make every screenshot it lists: each check says in its file which ones it makes.
+review exactly these, taken in this check or still current from an earlier one. A name is one of the screenshot
+names listed with the repo's files. A task with no picture to judge lists none. The task's checks must make every
+screenshot it lists: each check says in its file which ones it makes.
 You see the GDD and the repo's file names, not the files' contents: never state what a file holds unless the GDD
 says so. If a task needs a fact the GDD leaves open (a list, a name, a value two tasks must agree on), ask the
 designer instead of choosing it. Formats that the plan's own tasks create are theirs to define. Keep the plan as small as the request
@@ -162,7 +157,8 @@ make by docs/crew/ and are not listed>
 Files: <the files you will write; if the task cannot be done without a file the card does not list, name it
 and say why in one line, e.g. "also StationView.cs: it creates the shared inventory". Name an existing file by its
 exact path, only after you have read it; write "(new)" after a file that does not exist yet. Never guess a name.
-Name any Unity component or API you add, and confirm it is not legacy (technical design, Technology choices)>
+Name any engine or framework component or API you add, and confirm it is not legacy (technical design,
+Technology choices)>
 Questions: <numbered, only about the game, or "none". Also list here anything misleading you found (see below)>
 Misleading information is a problem whoever wrote it, the designer and the card included: a name that says
 something the thing does not do, or a statement that contradicts the code, the GDD or docs/crew/. Never build on it
@@ -198,14 +194,14 @@ REVIEW_FORMAT = """Reply with one JSON object only, no other text:
              "fix": "<concrete fix>"}],
  "repeat": true or false, "outside": true or false,
  "screenshots_needed": ["<a screenshot name you need to judge this result and did not get>"]}
-screenshots_needed: only when a criterion is judged from a picture you were not given; name it as the spec's
-"screenshot" value (e.g. credits_display.png). The next attempt's review gets it. Do not approve what you could not
+screenshots_needed: only when a criterion is judged from a picture you were not given; name it by its
+screenshot file name (e.g. credits_display.png). The next attempt's review gets it. Do not approve what you could not
 see.
 repeat: true when you reject for the same main problem as the last rejection in "Earlier in this task".
 outside: true when the main problem can only be fixed in files outside this task's Files (another agent's code, a
 tool, a view script): the agent cannot fix it, so the Director plans the missing piece instead of a new attempt.
 Reject only for real problems: a broken acceptance criterion, a GDD contradiction, a failed check, wrong format,
-a new use of a legacy or deprecated Unity API (technical design, Technology choices), or a new misleading name or
+a new use of a legacy or deprecated engine or framework API (technical design, Technology choices), or a new misleading name or
 comment. Misleading information is a problem whoever wrote it, the designer and the card included: a name that says
 something the thing does not do, or a statement that contradicts the code, the GDD or docs/crew/. Never build on it
 silently: name it and propose the fix. Misleading things already in the code, or on the card, are issues on an
@@ -214,8 +210,6 @@ Taste alone is not a reason to reject; mention it as an issue on an approval. At
 The check results above come from the runner, which ran the checks on exactly the files shown: take them as given.
 Never reject because the agent did not run or report a check itself."""
 
-
-UNITY_MADE = (".unity", ".prefab", ".asset", ".meta")  # files only Unity writes
 
 
 class UsageLimit(Exception):
@@ -331,16 +325,23 @@ def parse_work(text):
     return files, summary, None
 
 
-def screenshot_problems(k, task, shot_names, plan_specs):
-    """The pictures a task asks for must exist, and a criterion judged from a picture must ask for one."""
+def with_plan_rules(fmt):
+    """A plan format with the enabled modules' plan rules (Unity: specs, the builder, EditMode)."""
+    extra = modules.text("plan_rules")
+    return fmt + ("\n\n" + extra if extra else "")
+
+
+def screenshot_problems(k, task, shot_names, planned):
+    """The pictures a task asks for must exist, and a criterion judged from a picture must ask for one.
+    planned: the screenshot names new files in the plan will make."""
     shots = task.get("screenshots") or []
     p = []
-    allowed = set(shot_names) | {f"{m}.png" for m in plan_specs}
+    allowed = set(shot_names) | set(planned)
     for name in shots:
         if not isinstance(name, str) or not name.endswith(".png") or "/" in name or "\\" in name:
             p.append(f"{k}: screenshot {name!r} must be a file name like credits_display.png")
         elif name not in allowed:
-            p.append(f"{k}: no spec makes the screenshot {name}; use a spec's \"screenshot\" value: "
+            p.append(f"{k}: nothing in the repo makes the screenshot {name}; use one of: "
                      + (", ".join(sorted(shot_names)) or "none yet"))
     if not shots and any("screenshot" in str(a).lower() for a in task.get("acceptance") or []):
         p.append(f"{k}: a criterion is judged from a screenshot, so list the screenshots the review needs, from: "
@@ -373,12 +374,12 @@ def check_shot_problems(k, task, check_shots):
 
 
 def validate_plan(plan, repo_files, shot_names=None, check_shots=None):
-    """Rules a plan must follow. Returns a list of problems (empty = ok). shot_names: the "screenshot" names in the
-    repo's specs (None skips the screenshot rules). check_shots: what each check script makes (None skips that rule)."""
+    """Rules a plan must follow. Returns a list of problems (empty = ok). shot_names: the screenshot names the
+    repo's files make (None skips the screenshot rules). check_shots: what each check script makes (None skips that rule)."""
     p = []
-    plan_specs = {m.group(1) for e in plan.get("epics") or [] if isinstance(e, dict)
-                  for t in e.get("tasks") or [] if isinstance(t, dict)
-                  for f in t.get("files") or [] for m in [re.search(r"([^/]+)\.spec\.json$", str(f))] if m}
+    planned = set(modules.items("planned_screenshots", [f for e in plan.get("epics") or [] if isinstance(e, dict)
+                                                         for t in e.get("tasks") or [] if isinstance(t, dict)
+                                                         for f in t.get("files") or []]))
     epics = plan.get("epics")
     if not isinstance(epics, list) or not epics:
         return ["a plan needs at least one epic"]
@@ -397,48 +398,27 @@ def validate_plan(plan, repo_files, shot_names=None, check_shots=None):
                 p.append(f"{k}: unknown agent {t.get('agent')!r}")
             if t.get("reviewer") not in AGENTS or t.get("reviewer") == t.get("agent"):
                 p.append(f"{k}: reviewer must be one of the agents and not the task's own agent")
-            if t.get("agent") == "technical_artist" and any(not f.endswith(".json") for f in t.get("files") or []):
-                p.append(f"{k}: the technical_artist does not program: it writes only specs (.json); code such as "
-                         "the builder tool is a programmer task")
             if t.get("agent") not in CODE_WRITERS and any(is_code(f) for f in t.get("files") or []):
-                p.append(f"{k}: only the programmer or the qa_automation_engineer writes code (C#, or a script in "
-                         "agents/checks/), as in a studio; the ux_designer designs and reviews")
+                p.append(f"{k}: only the programmer or the qa_automation_engineer writes code (source code, or a "
+                         "script in agents/checks/), as in a studio; the ux_designer designs and reviews")
             want = expected_reviewer(t)
             if want and t.get("reviewer") != want:
-                p.append(f"{k}: reviewer must be {want}, as in a studio: the Lead Programmer reviews code, the UX "
-                         "Designer reviews the Technical Artist's work")
+                p.append(f"{k}: reviewer must be {want}, as in a studio (for example the Lead Programmer reviews "
+                         "code)")
             if not t.get("title") or len(t["title"]) > 80:
                 p.append(f"{k}: title missing or longer than 80 characters")
             if not t.get("acceptance"):
                 p.append(f"{k}: needs acceptance criteria")
             if shot_names is not None:
-                p += screenshot_problems(k, t, shot_names, plan_specs)
+                p += screenshot_problems(k, t, shot_names, planned)
             if check_shots is not None:
                 p += check_shot_problems(k, t, check_shots)
             files = t.get("files") or []
             if not files:
                 p.append(f"{k}: needs at least one file to write")
             for f in files:
-                p += [f"{k}: {x}" for x in file_rule_problems(f) + new_file_problems(f, repo_files)]
-                if f.startswith("Assets/") and f not in (repo_files or ()) and \
-                        any(x.endswith(".asmdef") for x in repo_files or ()):  # new file: one new folder level at most
-                    parent = f.rsplit("/", 1)[0] if "/" in f else ""
-                    grand = parent.rsplit("/", 1)[0] if "/" in parent else ""
-                    known = {x.rsplit("/", 1)[0] for x in repo_files if "/" in x}
-                    while True:  # every folder above a file is a folder too
-                        more = {d.rsplit("/", 1)[0] for d in known if "/" in d} - known
-                        if not more:
-                            break
-                        known |= more
-                    if parent and parent not in known and grand not in known:
-                        p.append(f"{k}: {f} is a new file in a folder that does not exist ({parent}); check the "
-                                 "folder against the repo's file list")
-            for f in files:  # a spec with its own measure check must run it, so a change cannot shift the look
-                m = re.search(r"([^/]+)\.spec\.json$", f)
-                script = f"agents/checks/measure_{m.group(1)}.py" if m else None
-                if script and script in (repo_files or ()) and \
-                        not any(c.split()[1:2] == [script] for c in t.get("checks") or []):
-                    p.append(f"{k}: it writes {f}, so it must also run `python {script} {f}`")
+                p += [f"{k}: {x}" for x in file_rule_problems(f, repo_files)]
+            p += modules.items("task_problems", k, t, repo_files)
             for c in t.get("checks") or []:
                 if not CHECK_RE.match(c):
                     p.append(f"{k}: check {c!r} must look like: python agents/checks/<name>.py <args>")
@@ -467,34 +447,22 @@ def validate_plan(plan, repo_files, shot_names=None, check_shots=None):
 CODE_WRITERS = ("programmer", "qa_automation_engineer")
 
 
-def file_rule_problems(f):
+def file_rule_problems(f, repo_files=None):
     """Files no agent may write, and paths that are not plain paths."""
     if re.search(r"[()\[\]:;,]", f) or f != f.strip():
         return [f"{f!r} is not a plain file path: write only the path, and put any explanation in 'what'"]
-    if f.endswith(UNITY_MADE):
-        return [f"may not write {f!r}: Unity scene, prefab, asset and .meta files come from Unity (the editor, an "
-                "editor script or MCP), never from an agent writing them by hand"]
+    found = modules.items("file_problems", f, repo_files)
+    if found:
+        return found
     if f.startswith(("/", "agents/board/", ".github/")) or ".." in f or "\\" in f or \
             (f.startswith("docs/") and not f.startswith("docs/crew/")):
         return [f"may not write {f!r}"]
     return []
 
 
-def new_file_problems(f, repo_files):
-    """A new file that duplicates an existing one: a second .asmdef in a folder stops the whole Unity compile."""
-    if not f.endswith(".asmdef") or not repo_files or f in repo_files:
-        return []
-    folder = f.rsplit("/", 1)[0] if "/" in f else ""
-    same = sorted(x for x in repo_files if x.endswith(".asmdef") and (x.rsplit("/", 1)[0] if "/" in x else "") == folder)
-    if same:
-        return [f"{f} is a new assembly definition, but its folder already has {same[0]}: one folder holds one "
-                "assembly, so change that file instead"]
-    return []
-
-
 def added_file_problems(agent, reviewer, path, other_open_files, repo_files=None):
     """Why a file from an approved design note may not join the task's card (empty = it may)."""
-    p = file_rule_problems(path) + new_file_problems(path, repo_files)
+    p = file_rule_problems(path, repo_files)
     if is_code(path) and agent not in CODE_WRITERS:
         p.append(f"{path}: only the programmer or the qa_automation_engineer writes code")
     if is_code(path) and reviewer != "lead_programmer":
@@ -505,13 +473,14 @@ def added_file_problems(agent, reviewer, path, other_open_files, repo_files=None
 
 
 def is_code(path):
-    return path.endswith(".cs") or (path.startswith("agents/checks/") and path.endswith(".py"))
+    return modules.any_true("source_code", path) or (path.startswith("agents/checks/") and path.endswith(".py"))
 
 
 def expected_reviewer(task):
     """Fixed reviewers that copy a studio; None when the Director chooses."""
-    if task.get("agent") == "technical_artist":
-        return "ux_designer"
+    fixed = modules.first("expected_reviewer", task)
+    if fixed:
+        return fixed
     if any(is_code(f) for f in task.get("files") or []):
         return "lead_programmer"
     return None
@@ -582,25 +551,19 @@ def code_status_markdown(report):
     return f"{report.get('summary', '')}\n\n" + "\n".join(rows) + tail
 
 
-CODE_INDEX_FOLDERS = ("Assets/Scripts", "Assets/Editor", "Assets/GameData", "Assets/Prefabs", "agents/checks")
-
-
 def code_index(root):
-    """Every code and data file under the code folders, with the types and public methods a .cs file declares."""
+    """Every code and data file under the code folders, with what a module says about each code file (such as the
+    types and public methods a .cs file declares)."""
     root = pathlib.Path(root)
     lines = []
-    for folder in CODE_INDEX_FOLDERS:
+    suffixes = (".json", ".py") + modules.values("INDEX_SUFFIXES")
+    for folder in modules.values("CODE_FOLDERS") + ("agents/checks",):
         for p in sorted((root / folder).rglob("*")):
-            if p.suffix not in (".cs", ".json", ".py", ".asmdef") or not p.is_file():
+            if p.suffix not in suffixes or not p.is_file():
                 continue
             rel = p.relative_to(root).as_posix()
-            if p.suffix != ".cs":
-                lines.append(rel)
-                continue
             text = p.read_text(encoding="utf-8", errors="replace")
-            types = re.findall(r"\b(?:class|struct|enum|interface)\s+(\w+)", text)
-            methods = sorted(set(re.findall(r"\bpublic\s+(?:static\s+)?[\w<>\[\],. ]+?\s+(\w+)\s*\(", text)))
-            lines.append(f"{rel}: {', '.join(dict.fromkeys(types))}" + (f" - {', '.join(methods)}" if methods else ""))
+            lines.append(modules.first("describe_code", rel, text) or rel)
     return "\n".join(lines)
 
 
@@ -647,7 +610,7 @@ class ClaudeAgents:
         self.s = settings
         self.gdd = gdd_text
         self.production_plan = ""
-        self.project_info = ""  # Unity and package versions, set by the runner each pass
+        self.project_info = ""  # engine and package versions from the modules, set by the runner each pass
         self.crew_docs = ""  # docs/crew/*.md, set by the runner each pass
         self.check_usage = ""  # how each check script in agents/checks/ is called, set by the runner each pass
 
@@ -658,8 +621,10 @@ class ClaudeAgents:
         model = self.s["models"][agent]
         if attempt > 1 and agent in self.s.get("retry_models", {}):
             model = self.s["retry_models"][agent]  # GDD: large model if it makes too many mistakes
-        system = "\n\n".join([(ROLES / "_rules.md").read_text(encoding="utf-8"),
-                              (ROLES / f"{agent}.md").read_text(encoding="utf-8"), task_kind])
+        system = "\n\n".join(x for x in [(ROLES / "_rules.md").read_text(encoding="utf-8"),
+                                            modules.text("role_notes", "_rules"),
+                                            (ROLES / f"{agent}.md").read_text(encoding="utf-8"),
+                                            modules.text("role_notes", agent), task_kind] if x)
         with tempfile.TemporaryDirectory() as tmp:  # outside the repo, so no project settings are loaded
             sp = pathlib.Path(tmp) / "system.md"
             sp.write_text(system, encoding="utf-8")
@@ -772,7 +737,8 @@ class ClaudeAgents:
                        f"{epic['goal']}\nReply with a plan whose epics list has exactly this one epic, with this title.")
         if problems:
             prompt += "\n\nYour last plan broke these rules; send a corrected one:\n" + "\n".join(f"- {x}" for x in problems)
-        text, usage, model = self._call("director", "Task: plan the tasks.\n\n" + PLAN_FORMAT, prompt)
+        text, usage, model = self._call("director", "Task: plan the tasks.\n\n" + with_plan_rules(PLAN_FORMAT),
+                                        prompt)
         return extract_json(text), usage, model
 
     def triage(self, card_md, question, thread, board_summary, repo_files, problems=None):
@@ -786,7 +752,8 @@ class ClaudeAgents:
             prompt += f"\n\n---\n\nThe check scripts and how to call them:\n\n{self.check_usage}"
         if problems:
             prompt += "\n\nYour last task broke these rules; send a corrected one:\n" + "\n".join(f"- {x}" for x in problems)
-        text, usage, model = self._call("director", "Task: decide this question.\n\n" + TRIAGE_FORMAT, prompt)
+        text, usage, model = self._call("director", "Task: decide this question.\n\n" + with_plan_rules(TRIAGE_FORMAT),
+                                        prompt)
         return extract_json(text), usage, model
 
     def work(self, agent, card_md, thread, files, reads, attempt, check_feedback=None, design_note=False,

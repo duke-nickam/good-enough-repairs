@@ -12,7 +12,8 @@ import re
 import shlex
 import subprocess
 import sys
-import tempfile
+
+import modules
 
 from .agents import (AgentError, added_file_problems, code_index, code_status_markdown, validate_code_status, describe_tokens, parse_design_note, parse_work, sum_usage, total_tokens,
                      validate_gaps, validate_plan)
@@ -21,7 +22,7 @@ from .priority import rank
 from .workspace import MergeConflict
 
 ACTIVE = ("In progress", "Waiting for review", "In review")
-ASCII_ONLY = (".cs", ".py", ".asmdef", ".asmref", ".json")  # code and data; player text in content/ is exempt
+ASCII_ONLY = (".py", ".json")  # code and data, plus the modules' code files; player text in content/ is exempt
 STANDING_BODY = ("Opened by the Director because `director_autoplan` is on (see Goals in docs/agent-board-plan.md).\n\n"
                  "**Goal:** every GDD feature in the current scope (the production plan's \"Current scope\" line) "
                  "is done.\n**Done when:** every such feature has a Done epic (built, tested and merged).\n\n"
@@ -29,36 +30,9 @@ STANDING_BODY = ("Opened by the Director because `director_autoplan` is on (see 
                  "\"Current scope\" line and reopens this. Close it to stop the standing goal.")
 
 
-def unity_metas(files):
-    """The .meta of every written file under Assets/ and of its folders: Unity writes them when a check imports
-    the files, so the designer never has to open Unity to make them. Missing ones are skipped at commit."""
-    out = set()
-    for path in files:
-        if not path.startswith("Assets/"):
-            continue
-        out.add(path + ".meta")
-        parts = path.split("/")
-        for k in range(2, len(parts)):  # Assets/X, Assets/X/Y, ... (Assets itself has no .meta)
-            out.add("/".join(parts[:k]) + ".meta")
-    return sorted(out)
-
-
-class UnityOpen(Exception):
-    """The Unity Editor has the project open, so a batch-mode check cannot run. Not an agent's failure: the runner
-    stops and nothing counts as an attempt, until the designer closes Unity."""
-
-
-def unity_editor_open(root):
-    """True when a running Unity Editor holds the project's lock file (Temp/UnityLockfile). A lock file left by a
-    crash is not held, so it does not count. Only Windows locks the file this way; elsewhere this returns False."""
-    lock = pathlib.Path(root) / "Temp" / "UnityLockfile"
-    if os.name != "nt" or not lock.is_file():
-        return False
-    try:
-        with open(lock, "a"):
-            return False
-    except OSError:
-        return True
+class ToolBusy(Exception):
+    """A tool the designer has open (such as the Unity Editor) blocks a check. Not an agent's failure: the runner
+    stops and nothing counts as an attempt, until the designer closes it. The message comes from the module."""
 
 
 def log(who, msg):
@@ -82,24 +56,6 @@ def alert(settings, kind):
             winsound.Beep(freq, ms)
     except (ImportError, RuntimeError):
         print("\a", end="", flush=True)  # other systems, or no sound device: the terminal bell
-
-
-def spec_shot_name(text):
-    """The "screenshot" file name in a spec's JSON text (it may sit inside the prefab object), or None."""
-    try:
-        stack = [json.loads(text or "")]
-    except ValueError:
-        return None
-    while stack:
-        node = stack.pop()
-        if isinstance(node, dict):
-            value = node.get("screenshot")
-            if isinstance(value, str) and value.endswith(".png") and "/" not in value and "\\" not in value:
-                return value
-            stack.extend(node.values())
-        elif isinstance(node, list):
-            stack.extend(node)
-    return None
 
 
 class Runner:
@@ -676,7 +632,8 @@ class Runner:
                 dc = self.card(d)
                 for p in (dc.files if dc else []):
                     reads.setdefault(p, self.ws.read(p))
-            if agent == "programmer" and any(p.endswith(".cs") for p in card.files) and not self.note_done(issue):
+            if agent == "programmer" and any(modules.any_true("source_code", p) for p in card.files) and \
+                    not self.note_done(issue):
                 return self.design_note(t, card, issue, files, reads, attempt, who)
             tries = 1 + max(0, int(self.s.get("check_retries", 0)))
             feedback, check_log, checks_text = None, [], ""
@@ -757,15 +714,14 @@ class Runner:
                     check_log.append(f"look at its screenshots failed ({str(e)[:80]})")
             written = attempt_files  # checks, commit and review all see every file of the attempt
             # every file on the card, so nothing the agent wrote is ever left out of the commit
-            paths = list(card.files) + [p + ".meta" for p, c in written.items() if c is None]
-            paths += [x for p in made for x in (p, p + ".meta")]  # scenes and prefabs Unity made in a check
-            paths += unity_metas(written)  # the .meta files Unity made when a check imported the new files
+            paths = list(card.files) + made  # and files a tool made in a check (Unity: scenes, prefabs)
+            paths += modules.items("commit_extras", written, made)  # files the tool keeps next to them (.meta)
             sha = self.ws.commit(paths, f"#{n} {t.title} - {who}, attempt {attempt}")
             link = self.ws.commit_link(sha) if sha else "no change from the last attempt"
             self.board.set_status(n, "Waiting for review")
-            unity = f"Made by Unity in a check: {', '.join(made)}.\n" if made else ""
+            made_line = f"Made in a check: {', '.join(made)}.\n" if made else ""
             self.board.comment(n, crew_comment(who, f"Attempt {attempt} ({model}): {summary}\n\n"
-                                                    f"Self-check: {', '.join(check_log)}.\n{unity}Commit: {link}\n"
+                                                    f"Self-check: {', '.join(check_log)}.\n{made_line}Commit: {link}\n"
                                                     f"Used: {describe_tokens(sum_usage(usages))}.", "result",
                                                attempt=attempt, summary=summary[:500]))
         # ------------------------------------------------ review
@@ -1155,14 +1111,9 @@ class Runner:
         return shots or None
 
     def screenshot_names(self):
-        """The "screenshot" names in the repo's specs: the pictures a card may ask for."""
-        names = set()
-        for f in self.ws.list_files().splitlines():
-            if f.endswith(".spec.json"):
-                name = spec_shot_name(self.ws.read(f))
-                if name:
-                    names.add(name)
-        return names
+        """The screenshot names the repo's files make (Unity: the specs' "screenshot" values): the pictures a card
+        may ask for."""
+        return set(modules.items("screenshot_names", self.ws))
 
     def check_shots(self):
         """Check script path -> the screenshot names it makes, or "all", from its "Produces screenshots:" line.
@@ -1180,11 +1131,11 @@ class Runner:
         return out
 
     def repo_listing(self):
-        """The repo's file names for the Director, the screenshot names its specs make, and the checks that make them."""
+        """The repo's file names for the Director, the screenshot names the project makes, and the checks that make them."""
         names = sorted(self.screenshot_names())
         makers = [f"{f} ({'every spec' if v == 'all' else ', '.join(sorted(v))})"
                   for f, v in sorted(self.check_shots().items()) if v]
-        return (self.ws.list_files() + "\n\nScreenshots the specs make (the names a task's \"screenshots\" may use): "
+        return (self.ws.list_files() + "\n\nScreenshots the project makes (the names a task's \"screenshots\" may use): "
                 + (", ".join(names) or "none yet")
                 + "\nChecks that make screenshots: " + ("; ".join(makers) or "none"))
 
@@ -1237,8 +1188,8 @@ class Runner:
 
     def run_checks(self, card, written):
         """Code decides these, not an agent: built-in checks on every written file, then the card's scripts.
-        -> (ok, text, made, shots): files Unity made in a check ("MADE: <path>") and screenshots for the reviewer
-        ("SCREENSHOT: <absolute path>")."""
+        -> (ok, text, made, shots): files a tool made in a check (a module reads them, Unity: "MADE: <path>") and
+        screenshots for the reviewer ("SCREENSHOT: <absolute path>")."""
         out, ok, made, taken, current = [], True, [], {}, {}
         for p, c in written.items():
             if c is None:
@@ -1251,7 +1202,7 @@ class Runner:
             if "—" in c or "–" in c:
                 out.append(f"- FAIL {p}: contains a long dash; use a plain '-'")
                 ok = False
-            if p.endswith(ASCII_ONLY) and "/content/" not in p:
+            if p.endswith(ASCII_ONLY + modules.values("ASCII_ONLY")) and "/content/" not in p:
                 bad = [(i, ch) for i, line in enumerate(c.splitlines(), 1) for ch in line if ord(ch) > 127]
                 if bad:
                     where = ", ".join(f"line {i} '{ch}' (U+{ord(ch):04X})" for i, ch in bad[:5])
@@ -1270,10 +1221,13 @@ class Runner:
                 out.append(f"- FAIL `{cmd}`: the check script does not exist")
                 ok = False
                 continue
-            if "unity_common" in script and unity_editor_open(self.ws.root):
-                raise UnityOpen(f"`{cmd}` needs Unity in batch mode")
+            busy = modules.first("busy", self.ws.root, script)
+            if busy:
+                raise ToolBusy(f"{busy} (`{cmd}`)")
             try:
-                env = {**os.environ, "UNITY_PATH": self.s.get("unity_path", "")}  # for the EditMode test check
+                env = dict(os.environ)
+                for extra in modules.each("check_env", self.s):  # Unity: UNITY_PATH for the EditMode test check
+                    env.update(extra)
                 res = subprocess.run([sys.executable, *args[1:]], cwd=self.ws.root, capture_output=True, text=True,
                                      encoding="utf-8", timeout=int(self.s.get("check_timeout", 900)), env=env)
                 passed = res.returncode == 0
@@ -1281,14 +1235,14 @@ class Runner:
                 for line in res.stdout.splitlines():
                     key, _, value = line.partition(":")
                     value = value.strip()
-                    if key == "MADE" and value.startswith("Assets/") and ".." not in value:
-                        made.append(value)
-                    elif key == "SCREENSHOT" and os.path.isfile(value):
+                    if key == "SCREENSHOT" and os.path.isfile(value):
                         taken[pathlib.Path(value).name] = value
-                    elif key in ("SKIPPED", "SKIPPED (unchanged)"):  # the builder kept this spec's current shot
-                        name = spec_shot_name(self.ws.read(value)) if value.endswith(".spec.json") else None
-                        if name:
-                            current[name] = str(pathlib.Path(tempfile.gettempdir()) / "ger_shots" / name)
+                        continue
+                    found = modules.first("check_line", key, value, self.ws)
+                    if found and found[0] == "made":  # a file the tool made, committed with the task
+                        made.append(found[1])
+                    elif found and found[0] == "current":  # a screenshot the tool kept, still current
+                        current[found[1]] = found[2]
             except subprocess.TimeoutExpired:
                 passed, detail = False, "timed out"
             out.append(f"- {'pass' if passed else 'FAIL'} `{cmd}`" + (f"\n```\n{detail}\n```" if detail else ""))
@@ -1303,7 +1257,7 @@ class Runner:
                     shots.append(path)
                 else:
                     out.append(f"- FAIL screenshot {name}: the card asks for it, but this task's checks neither "
-                               "took it nor kept a current one (is the spec built by a check?)")
+                               "took it nor kept a current one (does one of its checks make it?)")
                     ok = False
         return ok, "\n".join(out) or "- no checks", made, shots
 

@@ -3,8 +3,7 @@ or a temporary folder for --mock runs (MockWorkspace)."""
 import pathlib
 import subprocess
 
-SKIP_LIST = ("Assets/Settings/", "ProjectSettings/", "Packages/", "UserSettings/")
-
+import modules
 
 
 def read_text(p):
@@ -92,7 +91,7 @@ class GitWorkspace:
         p.write_text(content, encoding="utf-8", newline="\n")
 
     def delete(self, path):
-        for p in (self.root / path, self.root / (path + ".meta")):  # Unity's .meta goes with its file
+        for p in [self.root / path] + [self.root / c for c in modules.items("companions", path)]:  # Unity: .meta
             if p.is_file():
                 p.unlink()
 
@@ -120,7 +119,7 @@ class GitWorkspace:
 
     def list_files(self):
         files = self.git("ls-files").splitlines()
-        return "\n".join(f for f in files if not f.endswith(".meta") and not f.startswith(SKIP_LIST))
+        return "\n".join(f for f in files if not modules.any_true("hidden", f))
 
 
 class MockWorkspace:

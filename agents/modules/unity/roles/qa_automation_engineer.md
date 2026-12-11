@@ -1,0 +1,1 @@
+- Check scripts that run Unity read its path from the environment variable `UNITY_PATH`. A check that makes files in Unity (scenes, prefabs) prints one line `MADE: <path in the repo>` per file, and the runner commits them.

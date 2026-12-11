@@ -1,4 +1,4 @@
-"""Good Enough Repairs - agent board runner.
+"""Agent board runner.
 
 The Director plans work from the designer's requests on a GitHub board; this runner wakes the agent each task
 names, runs the checks, has the reviewer judge the result, and moves the cards. All state lives on the board.
@@ -27,9 +27,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 
+import modules  # noqa: E402
 from board.agents import ClaudeAgents, SignedOut, UsageLimit  # noqa: E402
 from board.model import STATUSES  # noqa: E402
-from board.runner import Runner, UnityOpen, alert, log, unity_editor_open  # noqa: E402
+from board.runner import Runner, ToolBusy, alert, log  # noqa: E402
 from board.workspace import GitWorkspace, MockWorkspace, WorkspaceError  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -58,21 +59,6 @@ def check_usage(root):
                 block.append(l)
             out.append(f"--- agents/checks/{p.name}\n" + "\n".join(block).rstrip())
     return "\n\n".join(out)
-
-
-def project_info(root):
-    """The project's Unity and package versions, read fresh each pass, so agents write for the versions in use."""
-    parts = []
-    pv = root / "ProjectSettings" / "ProjectVersion.txt"
-    if pv.is_file():
-        for line in pv.read_text(encoding="utf-8").splitlines():
-            if line.startswith("m_EditorVersion:"):
-                parts.append("Unity " + line.split(":", 1)[1].strip())
-    manifest = root / "Packages" / "manifest.json"
-    if manifest.is_file():
-        deps = json.loads(manifest.read_text(encoding="utf-8")).get("dependencies", {})
-        parts += [f"{k} {v}" for k, v in sorted(deps.items()) if not k.startswith("com.unity.modules.")]
-    return ", ".join(parts)
 
 
 def print_board(board):
@@ -145,11 +131,11 @@ def check(settings):
     report("GDD", lambda: need((ROOT / settings["gdd"]).is_file() and settings["gdd"], f"not found: {settings['gdd']}"))
     report("Production plan", lambda: need((ROOT / settings["production_plan"]).is_file() and settings["production_plan"],
                                            f"not found: {settings['production_plan']}"))
-    unity = settings.get("unity_path") or ""
-    if not unity:
-        print("  note  Unity: unity_path is empty in settings.json; the EditMode test check needs Unity.exe's path")
-    else:
-        report("Unity", lambda: need(pathlib.Path(unity).is_file() and unity, f"not found: {unity}"))
+    for name, good, text in modules.items("check_report", settings):
+        if good is None:
+            print(f"  note  {name}: {text}")
+        else:
+            report(name, lambda good=good, text=text: need(good and text, text))
     print("Ready." if ok else "Fix the FAIL lines, then run check again.")
     return ok
 
@@ -219,6 +205,7 @@ def main():
     ap.add_argument("--mock", action="store_true", help="scripted demo, no GitHub and no Claude")
     args = ap.parse_args()
     settings = load_settings()
+    modules.enable(settings.get("modules"))
 
     if args.mock:
         return run_mock(settings)
@@ -243,14 +230,14 @@ def main():
             ws.start()
             agents.gdd = (ROOT / settings["gdd"]).read_text(encoding="utf-8")  # always the current GDD
             agents.production_plan = (ROOT / settings["production_plan"]).read_text(encoding="utf-8")
-            agents.project_info = project_info(ROOT)
+            agents.project_info = "; ".join(x for x in modules.each("project_info", ROOT) if x)
             agents.crew_docs = "\n\n".join(f"--- {p.relative_to(ROOT).as_posix()}\n{p.read_text(encoding='utf-8')}"
                                             for p in sorted((ROOT / "docs" / "crew").glob("*.md")))
             agents.check_usage = check_usage(ROOT)
-            if unity_editor_open(ROOT):
+            busy = modules.first("busy", ROOT, None)
+            if busy:
                 ws.finish()
-                log("Runner", "the Unity Editor has this project open, so no Unity check can run. Close Unity, "
-                              "then run again.")
+                log("Runner", f"{busy}, then run again.")
                 alert(settings, "stopped")
                 break
             try:
@@ -259,9 +246,8 @@ def main():
                 log("Runner", f"Claude usage limit: {e}. The task stays where it was; run again after the reset.")
                 alert(settings, "stopped")
                 break
-            except UnityOpen as e:  # the designer's open Editor, not the agents' work: stop, count no attempt
-                log("Runner", f"the Unity Editor has this project open: {e}. The task stays where it was; "
-                              "close Unity, then run again.")
+            except ToolBusy as e:  # a tool the designer has open, not the agents' work: stop, count no attempt
+                log("Runner", f"{e}. The task stays where it was; run again when it is closed.")
                 alert(settings, "stopped")
                 break
             except SignedOut as e:  # the login, not the agents' work: stop, count no attempt
