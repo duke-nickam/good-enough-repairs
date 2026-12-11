@@ -5,7 +5,7 @@ namespace GoodEnoughRepairs
     /// <summary>
     /// Price rules worked out from balance.json. The shop price is newPartPrice.
     /// The penalty price is the shop price plus penaltyPercent, rounded half up,
-    /// the same as penalty_price() in agents/checks/simulate.py.
+    /// the same as penalty_price() in .aide/checks/simulate.py.
     /// </summary>
     public static class Prices
     {

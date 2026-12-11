@@ -256,7 +256,7 @@ Every agent's prompt includes the same five rules, so outputs stay consistent fr
 - Art and sound: imported by the Artist and Sound Designer into fixed folders, under the names from the feedback list.
 - Logic and visuals stay separate: the Programmer owns the game's events and view scripts, and the Technical Artist owns the scenes and prefabs, which only listen to those events. Neither edits the other's files.
 - A feature is finished only after the QA Playtester has tested it in the Unity build.
-- The whole game runs as code alone, without scenes, graphics or sound. Scenes, graphics and sound only show the game and react to its events. This lets the QA Automation Engineer's bots, which are code and not AI, play thousands of full runs in seconds, with no tokens and no one playing. How the code is organized is in the crew's technical design, [docs/crew/technical-design.md](crew/technical-design.md), written by the agents and approved by the designer.
+- The whole game runs as code alone, without scenes, graphics or sound. Scenes, graphics and sound only show the game and react to its events. This lets the QA Automation Engineer's bots, which are code and not AI, play thousands of full runs in seconds, with no tokens and no one playing. How the code is organized is in the crew's technical design, [docs/technical-design.md](technical-design.md), written by the agents and approved by the designer.
 - Version control: a GitHub repo. Agents working on the same feature share one feature branch. Each subtask lists the files it will change, and the Director never runs two subtasks on the same file at once.
 
 ### Token budget

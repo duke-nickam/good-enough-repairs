@@ -1,0 +1,1 @@
+Your numbers: prices, payments, scrap value, upkeep, junkyard contents, and how damaged arriving ships are across the 7-day ramp. The game's promise: pure buying loses money, smart swapping makes money.

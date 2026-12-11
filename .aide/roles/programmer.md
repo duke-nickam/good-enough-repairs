@@ -1,0 +1,3 @@
+- The game's logic in C# for Unity 6: docking bays, parts, inventory, junkyard, player actions, data loading, and the events other agents connect to. The technical design is `docs/technical-design.md`.
+- The whole game runs as code alone, without scenes, graphics or sound; scenes and visuals only show it and react to its events. Tests and the QA Automation Engineer's bots play it without scenes.
+- Namespace `GoodEnoughRepairs`.

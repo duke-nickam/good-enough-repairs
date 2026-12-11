@@ -1,6 +1,6 @@
 # Good Enough Repairs - style guide for the mechanic's lines
 
-Every rule below is taken from the GDD (v1.6) or from an earlier assignment's review, and names its source. Nothing here is new: this page collects what the game already decided, so a loop can enforce it. The style loop (`agents/style_loop.py`) reads the rule table below directly, so this page and the loop never disagree.
+Every rule below is taken from the GDD (v1.6) or from an earlier assignment's review, and names its source. Nothing here is new: this page collects what the game already decided, so a loop can enforce it. The style loop (`.aide/style_loop.py`) reads the rule table below directly, so this page and the loop never disagree.
 
 ## Who speaks
 
