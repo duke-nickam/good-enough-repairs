@@ -72,6 +72,13 @@ namespace GoodEnoughRepairs
             state.Open();
         }
 
+        /// <summary>The builder's sample request, shown as this view's game sample below.</summary>
+        public void ShowSample(SampleRequest request)
+        {
+            ShowSample(SampleSupport.NewRun(request.Seed), SampleSupport.Balance, request.IsSubject,
+                SampleSupport.Dialog(request), SampleSupport.Conditions(request));
+        }
+
         /// <summary>
         /// Sample for screenshots. Only the subject opens the screen: it uses its
         /// own fresh run, which waits before day 1. Not a subject: nothing is shown.

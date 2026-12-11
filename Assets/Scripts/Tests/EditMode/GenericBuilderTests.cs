@@ -17,10 +17,10 @@ namespace GoodEnoughRepairs.Tests
         {
             public readonly List<string> Log;
             public readonly string Name;
-            public Run LastRun;
+            public int LastSeed;
             public bool LastSubject;
             public string LastDialog;
-            public int[] LastConditions;
+            public IList<SampleValue> LastValues;
             public int Calls;
 
             public SampleDouble(string name, List<string> log)
@@ -29,13 +29,13 @@ namespace GoodEnoughRepairs.Tests
                 Log = log;
             }
 
-            public void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions)
+            public void ShowSample(SampleRequest request)
             {
                 Calls++;
-                LastRun = run;
-                LastSubject = isSubject;
-                LastDialog = dialog;
-                LastConditions = conditions;
+                LastSeed = request.Seed;
+                LastSubject = request.IsSubject;
+                LastDialog = request.Dialog;
+                LastValues = request.Values;
                 Log.Add(Name);
             }
 
@@ -482,11 +482,11 @@ namespace GoodEnoughRepairs.Tests
             PartType[] all = PartTypes.All;
             for (int i = 0; i < all.Length; i++)
             {
-                Assert.AreEqual(i, PrefabSpecBuilder.PartIndex(all[i].ToString()));
+                Assert.AreEqual(i, SampleSupport.PartIndex(all[i].ToString()));
             }
-            Assert.AreEqual(-1, PrefabSpecBuilder.PartIndex("Bogus"));
-            Assert.AreEqual(-1, PrefabSpecBuilder.PartIndex("0"));
-            Assert.AreEqual(-1, PrefabSpecBuilder.PartIndex(""));
+            Assert.AreEqual(-1, SampleSupport.PartIndex("Bogus"));
+            Assert.AreEqual(-1, SampleSupport.PartIndex("0"));
+            Assert.AreEqual(-1, SampleSupport.PartIndex(""));
         }
 
         [Test]
@@ -514,20 +514,16 @@ namespace GoodEnoughRepairs.Tests
         // ---- samples reach the views through ISampleView
 
         [Test]
-        public void ShowSamples_PassesOptions_SubjectsLast_OwnRuns()
+        public void ShowSamples_PassesOptions_SubjectsLast_OwnSeeds()
         {
-            BalanceData balance = PrefabSpecBuilder.LoadBalance();
-            if (balance == null) Assert.Inconclusive("balance.json could not be loaded");
-            ContentData content = PrefabSpecBuilder.LoadContent();
-
             List<string> log = new List<string>();
             SampleDouble a = new SampleDouble("a", log);
             SampleDouble subject = new SampleDouble("subject", log);
             SampleDouble b = new SampleDouble("b", log);
-            int[] conditions = { 35, -1, -1, -1, 100 };
+            SampleValue[] values = { new SampleValue("Engine", 35), new SampleValue("Hull", 100) };
 
             PrefabSpecBuilder.ShowSamples(new ISampleView[] { a, subject, b },
-                new ISampleView[] { subject }, balance, content, "buy", conditions);
+                new ISampleView[] { subject }, "buy", values);
 
             Assert.AreEqual(new[] { "a", "b", "subject" }, log.ToArray());
             Assert.IsFalse(a.LastSubject);
@@ -535,28 +531,37 @@ namespace GoodEnoughRepairs.Tests
             Assert.IsTrue(subject.LastSubject);
             Assert.AreEqual("buy", a.LastDialog);
             Assert.AreEqual("buy", subject.LastDialog);
-            Assert.AreSame(conditions, a.LastConditions);
-            Assert.AreSame(conditions, subject.LastConditions);
-            Assert.IsNotNull(a.LastRun);
-            Assert.AreNotSame(a.LastRun, b.LastRun);
-            Assert.AreNotSame(a.LastRun, subject.LastRun);
+            Assert.AreSame(values, a.LastValues);
+            Assert.AreSame(values, subject.LastValues);
+            Assert.AreEqual(2, a.LastSeed);
+            Assert.AreEqual(3, b.LastSeed);
+            Assert.AreEqual(1, subject.LastSeed);
             Assert.AreEqual(1, a.Calls);
             Assert.AreEqual(1, subject.Calls);
         }
 
         [Test]
-        public void ShowSamples_EmptyDialog_MeansRelease()
+        public void ShowSamples_EmptyDialog_StaysEmpty_TheGameMakesItRelease()
         {
-            BalanceData balance = PrefabSpecBuilder.LoadBalance();
-            if (balance == null) Assert.Inconclusive("balance.json could not be loaded");
-            ContentData content = PrefabSpecBuilder.LoadContent();
-
             List<string> log = new List<string>();
             SampleDouble only = new SampleDouble("only", log);
-            PrefabSpecBuilder.ShowSamples(new ISampleView[] { only }, new ISampleView[] { only },
-                balance, content, "", null);
-            Assert.AreEqual("release", only.LastDialog);
+            PrefabSpecBuilder.ShowSamples(new ISampleView[] { only }, new ISampleView[] { only }, "", null);
+            Assert.AreEqual("", only.LastDialog);
             Assert.IsTrue(only.LastSubject);
+            Assert.AreEqual(0, only.LastValues.Count);
+            Assert.AreEqual("release", SampleSupport.Dialog(new SampleRequest(1, true, "", null)));
+        }
+
+        [Test]
+        public void SampleSupport_Conditions_FollowPartOrder()
+        {
+            PartType[] all = PartTypes.All;
+            SampleValue[] values = { new SampleValue(all[all.Length - 1].ToString(), 100), new SampleValue(all[0].ToString(), 35) };
+            int[] conditions = SampleSupport.Conditions(new SampleRequest(1, true, "", values));
+            Assert.AreEqual(all.Length, conditions.Length);
+            Assert.AreEqual(35, conditions[0]);
+            Assert.AreEqual(100, conditions[all.Length - 1]);
+            for (int i = 1; i < all.Length - 1; i++) Assert.AreEqual(-1, conditions[i]);
         }
 
         // ---- the builder source names no game view

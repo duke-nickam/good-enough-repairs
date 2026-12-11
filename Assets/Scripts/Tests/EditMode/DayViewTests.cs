@@ -139,7 +139,7 @@ namespace GoodEnoughRepairs.Tests
             // The builder's screenshot sample now comes from the views themselves
             // (ISampleView): the real ui_text.json, a sample run (day 1 of 7,
             // starting credits from balance.json), no raw template left.
-            BalanceData balance = PrefabSpecBuilder.LoadBalance();
+            BalanceData balance = GameBuilderSetup.LoadBalance();
             Assert.IsNotNull(balance);
 
             GameObject dayGo = new GameObject("DayViewTest");
@@ -156,8 +156,8 @@ namespace GoodEnoughRepairs.Tests
                 creditsView.creditsText = MakeText(creditsGo, "credits", out creditsMesh);
 
                 ISampleView[] views = { dayView, creditsView };
-                PrefabSpecBuilder.ShowSamples(views, views, balance, PrefabSpecBuilder.LoadContent(),
-                    "release", null);
+                SampleSupport.Begin(balance, GameBuilderSetup.LoadContent());
+                PrefabSpecBuilder.ShowSamples(views, views, "release", null);
 
                 string day = dayMesh.text;
                 string credits = creditsMesh.text;

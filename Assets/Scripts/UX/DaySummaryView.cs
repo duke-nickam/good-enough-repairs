@@ -70,6 +70,13 @@ namespace GoodEnoughRepairs
             }
         }
 
+        /// <summary>The builder's sample request, shown as this view's game sample below.</summary>
+        public void ShowSample(SampleRequest request)
+        {
+            ShowSample(SampleSupport.NewRun(request.Seed), SampleSupport.Balance, request.IsSubject,
+                SampleSupport.Dialog(request), SampleSupport.Conditions(request));
+        }
+
         /// <summary>
         /// Sample for screenshots. Only the subject opens the panel: it plays a
         /// sample day on a copy of the balance with no ships, through the run's own

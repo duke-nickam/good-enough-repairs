@@ -616,6 +616,13 @@ namespace GoodEnoughRepairs
             RefreshButtons();
         }
 
+        /// <summary>The builder's sample request, shown as this view's game sample below.</summary>
+        public void ShowSample(SampleRequest request)
+        {
+            ShowSample(SampleSupport.NewRun(request.Seed), SampleSupport.Balance, request.IsSubject,
+                SampleSupport.Dialog(request), SampleSupport.Conditions(request));
+        }
+
         /// <summary>
         /// Sample for screenshots: shows the first docked ship of the sample run,
         /// with the sample conditions where given. Only the subject shows the

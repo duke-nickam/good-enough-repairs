@@ -271,7 +271,7 @@ namespace GoodEnoughRepairs.Tests
             StationView station = MakeStation(out views, out boxes);
             TextKeyView[] labels = new TextKeyView[boxes.Length];
             for (int i = 0; i < boxes.Length; i++) labels[i] = AddLabel(boxes[i]);
-            TextKeyView.SetShared(PrefabSpecBuilder.LoadContent());
+            TextKeyView.SetShared(GameBuilderSetup.LoadContent());
 
             station.ShowRun(MakeRun(), Margin());
 
@@ -293,7 +293,7 @@ namespace GoodEnoughRepairs.Tests
             StationView station = MakeStation(out views, out boxes);
             TextKeyView[] labels = new TextKeyView[boxes.Length];
             for (int i = 0; i < boxes.Length; i++) labels[i] = AddLabel(boxes[i]);
-            TextKeyView.SetShared(PrefabSpecBuilder.LoadContent());
+            TextKeyView.SetShared(GameBuilderSetup.LoadContent());
 
             station.ShowSample(MakeRun(), balance, false, "release", new int[PartTypes.All.Length]);
 
@@ -354,7 +354,7 @@ namespace GoodEnoughRepairs.Tests
                     Assert.Ignore("The station or its empty boxes are not built yet.");
                 }
                 GameObject[] boxes = { station.bay1Empty, station.bay2Empty, station.bay3Empty };
-                TextKeyView.SetShared(PrefabSpecBuilder.LoadContent());
+                TextKeyView.SetShared(GameBuilderSetup.LoadContent());
 
                 station.ShowSample(MakeRun(), balance, false, "release", new int[PartTypes.All.Length]);
 

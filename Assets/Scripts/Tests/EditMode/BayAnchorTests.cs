@@ -61,7 +61,7 @@ namespace GoodEnoughRepairs.Tests
 
         private GameObject InstantiateStationPrefab(Transform parent)
         {
-            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabSpecBuilder.StationPrefabPath);
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(GameBuilderSetup.StationPrefabPath);
             Assert.IsNotNull(prefab, "Station.prefab must exist");
             GameObject inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
             if (parent != null) inst.transform.SetParent(parent, false);
@@ -205,7 +205,7 @@ namespace GoodEnoughRepairs.Tests
         public void FindPrefabInstance_FindsTheInstanceBySourcePrefab_AlsoNested()
         {
             int before;
-            Assume.That(PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out before),
+            Assume.That(PrefabSpecBuilder.FindPrefabInstance(GameBuilderSetup.StationPrefabPath, out before),
                 Is.Null);
 
             GameObject parent = new GameObject("SomeParent");
@@ -214,7 +214,7 @@ namespace GoodEnoughRepairs.Tests
             inst.name = "RenamedStation";
 
             int count;
-            GameObject found = PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out count);
+            GameObject found = PrefabSpecBuilder.FindPrefabInstance(GameBuilderSetup.StationPrefabPath, out count);
 
             Assert.AreSame(inst, found);
             Assert.AreEqual(1, count);
@@ -230,7 +230,7 @@ namespace GoodEnoughRepairs.Tests
             extra.Add(plain);
 
             int count;
-            GameObject found = PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out count);
+            GameObject found = PrefabSpecBuilder.FindPrefabInstance(GameBuilderSetup.StationPrefabPath, out count);
 
             Assert.AreNotSame(plain, found);
         }
@@ -239,7 +239,7 @@ namespace GoodEnoughRepairs.Tests
         public void EnsureStationInstance_ReturnsAnExistingInstanceAndAddsNothing()
         {
             int before;
-            Assume.That(PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out before),
+            Assume.That(PrefabSpecBuilder.FindPrefabInstance(GameBuilderSetup.StationPrefabPath, out before),
                 Is.Null);
 
             GameObject view = NewParentObject();
@@ -259,7 +259,7 @@ namespace GoodEnoughRepairs.Tests
         public void EnsureStationInstance_AddsOneUnderStationViewWhenMissing_AndNotTwice()
         {
             int before;
-            Assume.That(PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out before),
+            Assume.That(PrefabSpecBuilder.FindPrefabInstance(GameBuilderSetup.StationPrefabPath, out before),
                 Is.Null);
 
             GameObject view = NewParentObject();
@@ -271,7 +271,7 @@ namespace GoodEnoughRepairs.Tests
             Assert.IsNotNull(first);
             Assert.AreSame(view.transform, first.transform.parent);
             Assert.AreEqual(1, view.transform.childCount);
-            Assert.AreEqual(PrefabSpecBuilder.StationPrefabPath,
+            Assert.AreEqual(GameBuilderSetup.StationPrefabPath,
                 PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(first));
             Assert.IsNotNull(PrefabSpecBuilder.FindAnchor(first.transform, "Bay1"));
             Assert.IsNotNull(PrefabSpecBuilder.FindAnchor(first.transform, "Bay2"));
@@ -284,7 +284,7 @@ namespace GoodEnoughRepairs.Tests
             Assert.AreSame(first, second);
             Assert.AreEqual(1, view.transform.childCount);
             int count;
-            PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out count);
+            PrefabSpecBuilder.FindPrefabInstance(GameBuilderSetup.StationPrefabPath, out count);
             Assert.AreEqual(1, count);
         }
 
@@ -292,10 +292,10 @@ namespace GoodEnoughRepairs.Tests
         public void EnsureStationInstance_DoesNotChangeTheStationPrefabAsset()
         {
             int before;
-            Assume.That(PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out before),
+            Assume.That(PrefabSpecBuilder.FindPrefabInstance(GameBuilderSetup.StationPrefabPath, out before),
                 Is.Null);
 
-            GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabSpecBuilder.StationPrefabPath);
+            GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(GameBuilderSetup.StationPrefabPath);
             int childrenBefore = asset.transform.childCount;
             Vector3 bay1Before = PrefabSpecBuilder.FindAnchor(asset.transform, "Bay1").localPosition;
 
@@ -312,7 +312,7 @@ namespace GoodEnoughRepairs.Tests
         public void EnsureStationInstance_NoParent_AndNoInstance_Throws()
         {
             int before;
-            Assume.That(PrefabSpecBuilder.FindPrefabInstance(PrefabSpecBuilder.StationPrefabPath, out before),
+            Assume.That(PrefabSpecBuilder.FindPrefabInstance(GameBuilderSetup.StationPrefabPath, out before),
                 Is.Null);
 
             bool added;

@@ -201,7 +201,7 @@ namespace GoodEnoughRepairs.EditorTools
 
             try
             {
-                BalanceData balance = PrefabSpecBuilder.LoadBalance();
+                BalanceData balance = GameBuilderSetup.LoadBalance();
                 if (balance == null || balance.days == null || balance.days.Length == 0)
                 {
                     MissingAllBays("balance.json");
@@ -212,7 +212,7 @@ namespace GoodEnoughRepairs.EditorTools
                 // in the scene, the same way the builder finds it.
                 int stationCount;
                 GameObject stationInstance = PrefabSpecBuilder.FindPrefabInstance(
-                    PrefabSpecBuilder.StationPrefabPath, out stationCount);
+                    GameBuilderSetup.StationPrefabPath, out stationCount);
 
                 PartSpawner spawner = UnityEngine.Object.FindFirstObjectByType<PartSpawner>(FindObjectsInactive.Include);
 

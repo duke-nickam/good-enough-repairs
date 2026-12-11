@@ -4,10 +4,11 @@ Usage:
     python agents/checks/check_builder_generic.py <builder source path> <UX folder> [extra allowed type]...
 
 Example:
-    python agents/checks/check_builder_generic.py Assets/Editor/PrefabSpecBuilder.cs Assets/Scripts/UX
+    python agents/checks/check_builder_generic.py Assets/Editor/SpecBuilder/PrefabSpecBuilder.cs Assets/Scripts/UX
 
 The builder may always name the UX building blocks it builds with (BUILDING_BLOCKS below:
-ISampleView, TextKeyView, BarColors, UiParts). Extra type names after the UX folder are
+ISampleView, SampleRequest, SampleValue, TextKeyView, UiParts). Game logic and data types it
+cannot name at all: its assembly (SpecBuilder.Editor) does not reference them. Extra type names after the UX folder are
 allowed too; a new building block belongs in BUILDING_BLOCKS, with the designer's approval.
 
 What it does:
@@ -27,7 +28,7 @@ import os
 import re
 import sys
 
-BUILDING_BLOCKS = {"ISampleView", "TextKeyView", "BarColors", "UiParts"}
+BUILDING_BLOCKS = {"ISampleView", "SampleRequest", "SampleValue", "TextKeyView", "UiParts"}
 
 DECL = re.compile(
     r"^[ \t]*((?:(?:public|internal|private|protected|static|sealed|abstract|partial|readonly|unsafe|new)[ \t]+)*)"

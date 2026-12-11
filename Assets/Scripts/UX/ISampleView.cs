@@ -1,4 +1,4 @@
-using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace GoodEnoughRepairs
@@ -6,18 +6,12 @@ namespace GoodEnoughRepairs
     /// <summary>
     /// A view that can show sample content for the prefab builder's screenshots,
     /// and can be centered on a world point when the builder places it. The builder
-    /// calls this on every view in the scene and knows no view type.
-    ///
-    /// ShowSample gets a fresh Run made for this view (the builder makes one per
-    /// call), the balance, whether this view is the subject of the shot (the views
-    /// on the root of the prefab being photographed), the spec's sample dialog
-    /// ("buy" or "release") and the spec's sample conditions (one entry per part
-    /// slot, -1 means keep the generated condition). Plain types only.
-    /// Subjects are called last, so a subject may rebind other views.
+    /// calls this on every view in the scene and knows no view type and no game
+    /// type: what a sample means is the view's business.
     /// </summary>
     public interface ISampleView
     {
-        void ShowSample(Run run, BalanceData balance, bool isSubject, string dialog, int[] conditions);
+        void ShowSample(SampleRequest request);
 
         /// <summary>
         /// Moves the view so its content is centered on the world point. A view
@@ -26,38 +20,39 @@ namespace GoodEnoughRepairs
         void CenterOn(Vector3 worldPoint);
     }
 
-    /// <summary>Small helpers for the sample fill of the views. No rules here.</summary>
-    public static class SampleSupport
+    /// <summary>One named sample value from a spec, for example a part and its condition.</summary>
+    public struct SampleValue
     {
-        /// <summary>
-        /// The first docked ship of a sample run. Starts the run's day when no ship
-        /// is docked yet. Throws when the run cannot dock a ship.
-        /// </summary>
-        public static Ship DockFirst(Run run)
-        {
-            if (run == null) throw new ArgumentNullException("run");
-            Ship ship = FirstDocked(run);
-            if (ship != null) return ship;
-            run.StartDay();
-            ship = FirstDocked(run);
-            if (ship == null) throw new InvalidOperationException("The sample run has no docked ship.");
-            return ship;
-        }
+        public readonly string Name;
+        public readonly int Value;
 
-        private static Ship FirstDocked(Run run)
+        public SampleValue(string name, int value)
         {
-            for (int bay = 0; bay < GameRules.DockingBays; bay++)
-            {
-                Ship s = run.Bays.GetShip(bay);
-                if (s != null) return s;
-            }
-            return null;
+            Name = name;
+            Value = value;
         }
+    }
 
-        /// <summary>How far above the required level a part counts as surplus, from the balance.</summary>
-        public static int SurplusMargin(BalanceData balance)
+    /// <summary>
+    /// What the builder asks one view to show: a seed for the view's own fresh
+    /// sample (the builder gives each call its own), whether the view is the subject
+    /// of the shot (the views on the root of the prefab being photographed), the
+    /// spec's sample dialog text (may be empty) and the spec's sample values.
+    /// Subjects are called last, so a subject may rebind other views.
+    /// </summary>
+    public sealed class SampleRequest
+    {
+        public readonly int Seed;
+        public readonly bool IsSubject;
+        public readonly string Dialog;
+        public readonly IList<SampleValue> Values;
+
+        public SampleRequest(int seed, bool isSubject, string dialog, IList<SampleValue> values)
         {
-            return BarBand.SurplusMargin(balance.requiredFighterPercent, balance.requiredFreighterPercent);
+            Seed = seed;
+            IsSubject = isSubject;
+            Dialog = dialog ?? "";
+            Values = values ?? new SampleValue[0];
         }
     }
 }

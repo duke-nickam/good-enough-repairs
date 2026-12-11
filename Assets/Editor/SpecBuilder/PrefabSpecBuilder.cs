@@ -5,11 +5,19 @@
  * in a scene, connect them to fields of a station component, show sample content
  * in edit mode and save a screenshot outside the project.
  *
- * The builder is game-neutral. It names no game view. It finds components by
- * their type name, and it asks views to show their own sample content through
- * the interface ISampleView. Its only UX building blocks are ISampleView,
- * TextKeyView (text elements), BarColors (named colors) and UiParts (canvas,
- * image, button, event system).
+ * The builder is game-neutral. It names no game view and no game type. It finds
+ * components by their type name, and it asks views to show their own sample
+ * content through the interface ISampleView. Its only UX building blocks are
+ * ISampleView (with SampleRequest and SampleValue), TextKeyView (text elements)
+ * and UiParts (canvas, image, button, event system).
+ *
+ * THE PROJECT (IBuilderProject, BuilderProject.cs)
+ *   Everything the builder needs to know about the game comes from the project's
+ *   one class that implements IBuilderProject: the project's namespace, the
+ *   screenshot folder, the class with the color names, the prefab that holds the
+ *   anchors, the highest bay number, the files a screenshot depends on, what a
+ *   sample dialog and a sample value may be, and loading the sample data and the
+ *   texts. A project without one gets neutral defaults (BuilderProject.None).
  *
  * HOW TO RUN
  *   PrefabSpecBuilder.BuildAll()          builds every *.spec.json under Assets/
@@ -30,8 +38,8 @@
  *   that no spec makes is allowed when the file exists, and stops the build
  *   when the file is missing.
  *
- * Game data (balance.json and content/ in Assets/GameData) is read as plain
- * files and parsed.
+ * Game data is loaded by the project (IBuilderProject.BeginSamples), only for
+ * screenshots.
  *
  * OUTPUT
  *   "MADE: <path>" for every sprite PNG, prefab and scene handled, "UNCHANGED:
@@ -46,13 +54,14 @@
  *
  * SCREENSHOTS ONLY WHEN NEEDED
  *   A spec with a screenshot is photographed when it changed, when no earlier
- *   shot exists in the temp folder ger_shots (outside the project), or when a
- *   file the picture depends on is newer than the earlier shot: a game data file
- *   (balance.json or a file in content/), the builder's own source, the scene
- *   file, any prefab under Assets/Prefabs, or any script under Assets/Scripts/UX.
+ *   shot exists in the project's shot folder (IBuilderProject.ShotFolder, in the
+ *   system temp folder, outside the project), or when a file the picture depends
+ *   on is newer than the earlier shot: a data file of the project, the builder's
+ *   own source, the scene file, or a prefab or view script of the project
+ *   (IBuilderProject.DataFiles and ViewFiles).
  *   This way a change in another spec that shares the scene also gives a new
  *   picture. Nothing is stored in the project for this, so an unchanged build
- *   leaves no Git diff. To photograph everything again, delete the ger_shots
+ *   leaves no Git diff. To photograph everything again, delete the shot
  *   folder in the system temp folder. The decision is
  *   ScreenshotDecision.ShouldPhotograph; the file list is ShotDependencies.
  *   This only decides when a shot is taken. It never changes a spec or game data.
@@ -79,8 +88,9 @@
  *
  * COMPONENT RULES (GENERIC)
  *   - A component named in "components" is found by its type name in the
- *     project's assemblies: a type in the project's namespace (GoodEnoughRepairs)
- *     wins, then any other Unity component type with that name. An unknown name,
+ *     project's assemblies: a type in the project's namespace
+ *     (IBuilderProject.ProjectNamespace) wins, then any other Unity component
+ *     type with that name. An unknown name,
  *     or a name that is not a component, stops the build.
  *   - Project components (types in the project's namespace) that are on an object
  *     but not listed in its "components" are removed. A TextKeyView is kept when
@@ -102,8 +112,9 @@
  *     flags to false.
  *   - Object names must not contain "/".
  *   - Colors are text: "#RRGGBB", "#RRGGBBAA", or the name of a color field of
- *     BarColors (any letter case, for example "track"). No color means white.
- *     A name that is not a color field of BarColors stops the build.
+ *     the project's color class (IBuilderProject.ColorNames, any letter case,
+ *     for example "track"). No color means white. A name that is not a color
+ *     field of that class stops the build.
  *
  * SPEC FIELDS
  *   prefabPath    (required) where the prefab is written, ending in ".prefab"
@@ -125,7 +136,7 @@
  *       posX, posY, posZ        local position
  *       scaleX, scaleY, scaleZ  local scale; 0 or left out means 1
  *       components[]   components to attach, by type name (see COMPONENT RULES)
- *       textKey        key in ui_text.json. Makes the object a text element: a
+ *       textKey        key of a project text. Makes the object a text element: a
  *                      TextMesh with a built-in font and a TextKeyView that
  *                      fills it from the key. Keep the scale at 1 (use textSize).
  *       textMeshPro    true makes the object a TextMeshPro text (the MeshRenderer
@@ -197,25 +208,28 @@
  *                      worldY, worldScale (0 means 1). The prefab origin goes there.
  *       screenshot     file name of the screenshot, for example "shot.png". Empty
  *                      means no screenshot. Saved in the system temp folder under
- *                      ger_shots. A prefab whose root has no ISampleView cannot
- *                      have a screenshot: leave it out.
- *       sampleDialog   "release" (default) or "buy". Passed as plain text to every
- *                      view's ShowSample. It is the view's business what it means.
- *       sampleConditions[]   optional. Sample conditions for the shot:
- *           part           name of a PartType value (for example "Engine")
- *           condition      whole number from 0 to 100
- *                      A bad part name, a repeated part or a condition outside
- *                      0-100 stops the build. The builder passes them as one int
- *                      per part, in PartTypes.All order (-1 for "not listed").
+ *                      the project's shot folder. A prefab whose root has no
+ *                      ISampleView cannot have a screenshot: leave it out.
+ *       sampleDialog   optional text, passed as is to every view's ShowSample (empty
+ *                      when left out). It is the views' business what it means; the
+ *                      project says which texts are allowed
+ *                      (IBuilderProject.CheckSampleDialog).
+ *       sampleConditions[]   optional. Named sample values for the shot:
+ *           part           the value's name (required, each name once)
+ *           condition      a whole number
+ *                      The project says which names and numbers are allowed
+ *                      (IBuilderProject.CheckSampleValue); a bad one stops the
+ *                      build. The builder passes them in spec order as SampleValue.
  *
  * SAMPLES (ISampleView)
- *   Before a shot, the builder loads the content files, refreshes every text
- *   element (TextKeyView, hidden ones too) in the scene, then calls ShowSample on
- *   every ISampleView in the scene, in name order, without knowing any view type.
- *   Each call gets its own fresh Run (RunFactory, balance.json, content), the
- *   balance, the dialog text, the conditions and whether the view is a subject.
+ *   Before a shot, the project loads its sample data and texts
+ *   (IBuilderProject.BeginSamples), the builder refreshes every text element
+ *   (TextKeyView, hidden ones too) in the scene, then calls ShowSample on every
+ *   ISampleView in the scene, in name order, without knowing any view type. Each
+ *   call gets a SampleRequest: its own seed (the view makes its own fresh sample
+ *   from it), whether the view is a subject, the dialog text and the values.
  *   - The subjects are the ISampleView components on the root of the prefab being
- *     photographed. Their run has seed 1 and they are called last, so a subject can
+ *     photographed. Their seed is 1 and they are called last, so a subject can
  *     rebind other views. Every other view gets seed 2, 3 and so on, in name order.
  *   - ISampleView.ShowSample decides what a view shows. All of this is done after
  *     the scene is saved, and the scene is loaded again from disk afterwards, so
@@ -224,8 +238,9 @@
  *
  * BAYS: SEVERAL INSTANCES OF ONE PREFAB (scene.bays)
  *   "bays" is an array with one entry per bay the spec places. Each entry:
- *       bay            bay number, 1 to the number of bays (required, each once)
- *       anchor         optional. Name of an anchor object inside the Station
+ *       bay            bay number from 1 (required, each once), at most the
+ *                      project's IBuilderProject.MaxBays when that is more than 0
+ *       anchor         optional. Name of an anchor object inside the anchor root
  *                      instance in the scene (see ANCHORS).
  *       rectX, rectY, rectW, rectH   the bay's rectangle in reference pixels
  *                      (more than 0, needed when there is no anchor). Needs
@@ -244,18 +259,19 @@
  *
  * ANCHORS: PLACE AN INSTANCE AT A NAMED OBJECT (scene.bays[].anchor)
  *   { "bay": 1, "anchor": "Bay1" } places the instance at the object named Bay1
- *   inside the Station instance in the scene. The anchor marks the center of the
+ *   inside the anchor root instance in the scene. The anchor marks the center of the
  *   content. The instance gets the anchor's world scale and is centered on the
  *   anchor's world position (ISampleView.CenterOn). An anchor wins over a
  *   rectangle. A prefab with no ISampleView gets the anchor's position and scale.
- *   - The Station instance is the instance of Assets/Prefabs/World/Station.prefab
- *     in the scene, found by its source prefab wherever it sits. If the scene has
- *     none, the builder adds one as a child of the station component's object.
- *     With more than one, the first is used and a warning is logged. The builder
- *     never removes, moves or overrides a Station instance, and never edits
- *     Station.prefab.
+ *   - The anchor root instance is the instance of the project's anchor root prefab
+ *     (IBuilderProject.AnchorRootPrefab) in the scene, found by its source prefab
+ *     wherever it sits. If the scene has none, the builder adds one as a child of
+ *     the station component's object. With more than one, the first is used and a
+ *     warning is logged. The builder never removes, moves or overrides that
+ *     instance, and never edits the prefab. A project with no anchor root prefab
+ *     cannot use anchors.
  *   - Anchors are looked up before anything is changed (read only). A missing
- *     anchor, or a scene with no station component and no Station instance, stops
+ *     anchor, or a scene with no station component and no anchor root instance, stops
  *     the build with an error that names the spec, the bay and the anchor, and
  *     nothing is saved.
  *   - Moving an anchor and building again moves only that instance. A build with
@@ -410,14 +426,25 @@ namespace GoodEnoughRepairs.EditorTools
     {
         private const string SpecSuffix = ".spec.json";
         private const string BaySuffix = "_Bay";
-        private const string ShotFolder = "ger_shots";
-        private const string ProjectNamespace = "GoodEnoughRepairs";
-        private const string DefaultDialog = "release";
         private const float DefaultTextSize = 0.3f;
         private const float NearLimit = 0.0001f;
 
-        /// <summary>The prefab whose scene instance holds the bay anchors.</summary>
-        public const string StationPrefabPath = "Assets/Prefabs/World/Station.prefab";
+        private static IBuilderProject Project
+        {
+            get { return BuilderProject.Current; }
+        }
+
+        // The project's anchor root prefab; stops the build when the project has none.
+        private static string AnchorRoot(string specPath)
+        {
+            string path = Project.AnchorRootPrefab;
+            if (string.IsNullOrEmpty(path))
+            {
+                throw Fail(specPath, "anchors need an anchor root prefab, and the project names none " +
+                    "(IBuilderProject.AnchorRootPrefab)");
+            }
+            return path;
+        }
 
         // TextMesh: line height in world units is about fontSize * characterSize * 0.1.
         private const int TextFontSize = 64;
@@ -433,68 +460,6 @@ namespace GoodEnoughRepairs.EditorTools
         public static string InstanceName(string rootName, int bay)
         {
             return rootName + BaySuffix + bay;
-        }
-
-        private static string GameDataFile(string relative)
-        {
-            return Path.Combine(Application.dataPath, "GameData/" + relative);
-        }
-
-        /// <summary>
-        /// Reads Assets/GameData/balance.json as a plain file and parses it.
-        /// Logs an error and returns null when it is missing or bad.
-        /// </summary>
-        public static BalanceData LoadBalance()
-        {
-            string path = GameDataFile("balance.json");
-            if (!File.Exists(path))
-            {
-                Debug.LogError("[Builder] File not found: " + path);
-                return null;
-            }
-            string error;
-            BalanceData data = BalanceLoader.Parse(File.ReadAllText(path), out error);
-            if (data == null) Debug.LogError("[Builder] balance.json is not usable: " + error);
-            return data;
-        }
-
-        /// <summary>
-        /// Reads the content JSON files from Assets/GameData/content as plain files
-        /// and parses them. A missing or bad file is logged and left out (empty text).
-        /// </summary>
-        public static ContentData LoadContent()
-        {
-            string error;
-            MechanicLinesFile lines = null;
-            DayBriefsFile briefs = null;
-            PartCatalogFile parts = null;
-            UiTextFile ui = null;
-
-            string p = GameDataFile("content/mechanic_lines.json");
-            if (File.Exists(p))
-            {
-                lines = ContentLoader.ParseLines(File.ReadAllText(p), out error);
-                if (lines == null) Debug.LogError("[Builder] mechanic_lines.json is not usable: " + error);
-            }
-            p = GameDataFile("content/day_briefs.json");
-            if (File.Exists(p))
-            {
-                briefs = ContentLoader.ParseBriefs(File.ReadAllText(p), out error);
-                if (briefs == null) Debug.LogError("[Builder] day_briefs.json is not usable: " + error);
-            }
-            p = GameDataFile("content/part_catalog.json");
-            if (File.Exists(p))
-            {
-                parts = ContentLoader.ParseParts(File.ReadAllText(p), out error);
-                if (parts == null) Debug.LogError("[Builder] part_catalog.json is not usable: " + error);
-            }
-            p = GameDataFile("content/ui_text.json");
-            if (File.Exists(p))
-            {
-                ui = ContentLoader.ParseUiText(File.ReadAllText(p), out error);
-                if (ui == null) Debug.LogError("[Builder] ui_text.json is not usable: " + error);
-            }
-            return new ContentData(lines, briefs, parts, null, ui);
         }
 
         /// <summary>
@@ -691,9 +656,9 @@ namespace GoodEnoughRepairs.EditorTools
         /// <summary>True when the type is in the project's namespace (or below it).</summary>
         public static bool IsProjectType(Type type)
         {
-            if (type == null || type.Namespace == null) return false;
-            return type.Namespace == ProjectNamespace ||
-                type.Namespace.StartsWith(ProjectNamespace + ".", StringComparison.Ordinal);
+            string ns = Project.ProjectNamespace;
+            if (type == null || type.Namespace == null || string.IsNullOrEmpty(ns)) return false;
+            return type.Namespace == ns || type.Namespace.StartsWith(ns + ".", StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -801,7 +766,7 @@ namespace GoodEnoughRepairs.EditorTools
         }
 
         /// <summary>
-        /// Finds the anchor of every bay that names one, inside the given Station
+        /// Finds the anchor of every bay that names one, inside the given anchor
         /// root. Returns bay number to anchor. Throws one clear error that lists
         /// every missing anchor. Changes nothing.
         /// </summary>
@@ -821,7 +786,7 @@ namespace GoodEnoughRepairs.EditorTools
             }
             if (missing.Count > 0)
             {
-                throw Fail(specPath, "not found inside the Station instance: " + string.Join(", ", missing.ToArray()) +
+                throw Fail(specPath, "not found inside the anchor root instance: " + string.Join(", ", missing.ToArray()) +
                     ". Nothing was changed.");
             }
             return result;
@@ -852,64 +817,67 @@ namespace GoodEnoughRepairs.EditorTools
         }
 
         /// <summary>
-        /// Gives the Station.prefab instance of the open scene. An existing one is
-        /// returned untouched (added is false). When there is none, one is added as
-        /// a child of the given parent (the station component's object) with the
-        /// prefab's own values (added is true). Never touches the prefab asset.
+        /// Gives the anchor root instance of the open scene (the project's
+        /// AnchorRootPrefab). An existing one is returned untouched (added is false).
+        /// When there is none, one is added as a child of the given parent (the
+        /// station component's object) with the prefab's own values (added is true).
+        /// Never touches the prefab asset.
         /// </summary>
         public static GameObject EnsureStationInstance(Transform parent, out bool added)
         {
             added = false;
+            string rootPath = AnchorRoot("the project");
             int count;
-            GameObject existing = FindPrefabInstance(StationPrefabPath, out count);
+            GameObject existing = FindPrefabInstance(rootPath, out count);
             if (existing != null)
             {
                 if (count > 1)
                 {
-                    Debug.LogWarning("[Builder] The scene has " + count + " instances of " + StationPrefabPath +
+                    Debug.LogWarning("[Builder] The scene has " + count + " instances of " + rootPath +
                         ". Using the first one. Nothing was removed.");
                 }
                 return existing;
             }
-            if (parent == null) throw Fail(StationPrefabPath, "there is no station object to add the Station under");
+            if (parent == null) throw Fail(rootPath, "there is no station object to add the anchor root under");
 
-            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(StationPrefabPath);
-            if (prefab == null) throw Fail(StationPrefabPath, "the Station prefab could not be loaded");
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(rootPath);
+            if (prefab == null) throw Fail(rootPath, "the anchor root prefab could not be loaded");
             GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
             added = true;
             return instance;
         }
 
-        // Looks up the anchors in the open scene. Adds the Station instance under
+        // Looks up the anchors in the open scene. Adds the anchor root instance under
         // the station component's object when the scene has none (added tells it).
         private static Dictionary<int, Transform> LoadAnchors(SpecScene sc, string specPath, out bool added)
         {
             added = false;
             if (!AnyAnchor(sc)) return new Dictionary<int, Transform>();
 
+            string rootPath = AnchorRoot(specPath);
             int count;
-            GameObject instance = FindPrefabInstance(StationPrefabPath, out count);
+            GameObject instance = FindPrefabInstance(rootPath, out count);
             if (instance == null)
             {
                 Component station = FindStation(FindComponentType(StationTypeName(sc)));
                 if (station == null)
                 {
                     throw Fail(specPath, "the scene " + sc.path + " has no " + StationTypeName(sc) +
-                        " object to add the Station instance under. Nothing was changed.");
+                        " object to add the anchor root instance under. Nothing was changed.");
                 }
                 instance = EnsureStationInstance(station.transform, out added);
             }
             else if (count > 1)
             {
-                Debug.LogWarning("[Builder] The scene has " + count + " instances of " + StationPrefabPath +
+                Debug.LogWarning("[Builder] The scene has " + count + " instances of " + rootPath +
                     ". Using the first one. Nothing was removed.");
             }
             return ResolveAnchors(instance.transform, sc.bays, specPath);
         }
 
         // Opens the scene (reading only) and checks the anchors, before any write.
-        // With no Station instance yet, the anchors are checked in the Station
-        // prefab asset, which is only read.
+        // With no anchor root instance yet, the anchors are checked in the anchor
+        // root prefab asset, which is only read.
         private static void CheckSceneAnchors(PrefabSpec spec, string specPath)
         {
             SpecScene sc = spec.scene;
@@ -917,8 +885,9 @@ namespace GoodEnoughRepairs.EditorTools
             if (!File.Exists(sc.path)) throw Fail(specPath, "scene not found: " + sc.path);
             EditorSceneManager.OpenScene(sc.path, OpenSceneMode.Single);
 
+            string rootPath = AnchorRoot(specPath);
             int count;
-            GameObject instance = FindPrefabInstance(StationPrefabPath, out count);
+            GameObject instance = FindPrefabInstance(rootPath, out count);
             if (instance != null)
             {
                 ResolveAnchors(instance.transform, sc.bays, specPath);
@@ -929,10 +898,10 @@ namespace GoodEnoughRepairs.EditorTools
             if (station == null)
             {
                 throw Fail(specPath, "the scene " + sc.path + " has no " + StationTypeName(sc) +
-                    " object to add the Station instance under. Nothing was changed.");
+                    " object to add the anchor root instance under. Nothing was changed.");
             }
-            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(StationPrefabPath);
-            if (prefab == null) throw Fail(specPath, "the Station prefab could not be loaded: " + StationPrefabPath);
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(rootPath);
+            if (prefab == null) throw Fail(specPath, "the anchor root prefab could not be loaded: " + rootPath);
             ResolveAnchors(prefab.transform, sc.bays, specPath);
         }
 
@@ -999,12 +968,9 @@ namespace GoodEnoughRepairs.EditorTools
 
             if (spec.scene != null)
             {
-                SampleOverrides(spec.scene, specPath);
-                string d = spec.scene.sampleDialog;
-                if (!string.IsNullOrEmpty(d) && d != "buy" && d != "release")
-                {
-                    throw Fail(specPath, "scene.sampleDialog must be \"buy\" or \"release\"");
-                }
+                SampleValues(spec.scene, specPath);
+                string problem = Project.CheckSampleDialog(spec.scene.sampleDialog ?? "");
+                if (problem != null) throw Fail(specPath, "scene.sampleDialog " + problem);
                 ValidateBays(spec.scene, specPath);
                 ValidateStation(spec.scene, specPath);
             }
@@ -1086,9 +1052,10 @@ namespace GoodEnoughRepairs.EditorTools
                 SpecBay b = sc.bays[i];
                 string where = "scene.bays[" + i + "]";
                 if (b == null) throw Fail(specPath, where + " is empty");
-                if (b.bay < 1 || b.bay > GameRules.DockingBays)
+                int max = Project.MaxBays;
+                if (b.bay < 1 || (max > 0 && b.bay > max))
                 {
-                    throw Fail(specPath, where + ".bay must be from 1 to " + GameRules.DockingBays);
+                    throw Fail(specPath, where + ".bay must be from 1" + (max > 0 ? " to " + max : " up"));
                 }
                 if (!seen.Add(b.bay)) throw Fail(specPath, where + ": bay " + b.bay + " is listed twice");
                 if (string.IsNullOrEmpty(b.anchor) && (b.rectW <= 0f || b.rectH <= 0f))
@@ -1098,45 +1065,26 @@ namespace GoodEnoughRepairs.EditorTools
             }
         }
 
-        /// <summary>
-        /// Index of a part name in the game's part order (PartTypes.All), read from
-        /// the PartType enum by name. -1 when the name is not a PartType value.
-        /// </summary>
-        public static int PartIndex(string name)
+        // The spec's sample values in spec order. Stops the build on a missing or
+        // repeated name, or a value the project does not allow.
+        private static SampleValue[] SampleValues(SpecScene sc, string specPath)
         {
-            if (string.IsNullOrEmpty(name)) return -1;
-            PartType[] all = PartTypes.All;
-            for (int i = 0; i < all.Length; i++)
-            {
-                if (all[i].ToString() == name) return i;
-            }
-            return -1;
-        }
+            List<SampleValue> result = new List<SampleValue>();
+            if (sc.sampleConditions == null) return result.ToArray();
 
-        // One value per part slot: the condition from the spec, or -1 for "keep the
-        // generated one". Stops the build on a bad entry.
-        private static int[] SampleOverrides(SpecScene sc, string specPath)
-        {
-            int[] result = new int[PartTypes.All.Length];
-            for (int i = 0; i < result.Length; i++) result[i] = -1;
-            if (sc.sampleConditions == null) return result;
-
+            HashSet<string> seen = new HashSet<string>();
             for (int i = 0; i < sc.sampleConditions.Length; i++)
             {
                 SpecPartCondition c = sc.sampleConditions[i];
                 string where = "scene.sampleConditions[" + i + "]";
                 if (c == null || string.IsNullOrEmpty(c.part)) throw Fail(specPath, where + ".part is missing");
-                int index = PartIndex(c.part);
-                if (index < 0) throw Fail(specPath, where + ": unknown part " + c.part);
-                if (result[index] >= 0) throw Fail(specPath, where + ": part " + c.part + " is listed twice");
-                if (c.condition < Part.MinCondition || c.condition > Part.MaxCondition)
-                {
-                    throw Fail(specPath, where + ": condition must be from " + Part.MinCondition + " to " +
-                        Part.MaxCondition);
-                }
-                result[index] = c.condition;
+                if (seen.Contains(c.part)) throw Fail(specPath, where + ": part " + c.part + " is listed twice");
+                string problem = Project.CheckSampleValue(c.part, c.condition);
+                if (problem != null) throw Fail(specPath, where + ": " + problem);
+                seen.Add(c.part);
+                result.Add(new SampleValue(c.part, c.condition));
             }
-            return result;
+            return result.ToArray();
         }
 
         private static Dictionary<string, Sprite> MakeSprites(PrefabSpec spec, string specPath, ref bool changed)
@@ -1232,7 +1180,7 @@ namespace GoodEnoughRepairs.EditorTools
 
         /// <summary>
         /// Reads a color: "#RRGGBB", "#RRGGBBAA", or the name of a Color field of
-        /// BarColors (any letter case). Empty means white. A bad color stops the
+        /// the project's color class (IBuilderProject.ColorNames, any letter case). Empty means white. A bad color stops the
         /// build (InvalidOperationException).
         /// </summary>
         public static Color ParseColor(string text, string specPath, string where)
@@ -1243,9 +1191,9 @@ namespace GoodEnoughRepairs.EditorTools
                 Color color;
                 if (ColorUtility.TryParseHtmlString(text, out color)) return color;
             }
-            else
+            else if (Project.ColorNames != null)
             {
-                FieldInfo[] fields = typeof(BarColors).GetFields(BindingFlags.Public | BindingFlags.Static);
+                FieldInfo[] fields = Project.ColorNames.GetFields(BindingFlags.Public | BindingFlags.Static);
                 for (int i = 0; i < fields.Length; i++)
                 {
                     if (fields[i].FieldType == typeof(Color) &&
@@ -2144,33 +2092,25 @@ namespace GoodEnoughRepairs.EditorTools
         // Full path of the screenshot file in the temp folder outside the project.
         private static string ShotPath(string fileName)
         {
-            string dir = Path.Combine(Path.GetTempPath(), ShotFolder);
+            string dir = Path.Combine(Path.GetTempPath(), Project.ShotFolder);
             return Path.GetFullPath(Path.Combine(dir, fileName));
         }
 
-        /// <summary>The builder's own source file (Assets/Editor/PrefabSpecBuilder.cs).</summary>
+        /// <summary>The builder's own source file (Assets/Editor/SpecBuilder/PrefabSpecBuilder.cs).</summary>
         public static string BuilderSourceFile()
         {
-            return Path.Combine(Application.dataPath, "Editor/PrefabSpecBuilder.cs");
+            return Path.Combine(Application.dataPath, "Editor/SpecBuilder/PrefabSpecBuilder.cs");
         }
 
         /// <summary>
-        /// The files a screenshot depends on: balance.json, every JSON file in
-        /// content/, and the builder's own source (a change in how the builder shows
-        /// a sample must retake the shots). Used to retake a shot when any is newer.
+        /// The files a screenshot depends on: the project's data files
+        /// (IBuilderProject.DataFiles) and the builder's own source (a change in how
+        /// the builder shows a sample must retake the shots). Used to retake a shot
+        /// when any is newer.
         /// </summary>
         public static string[] DataFiles()
         {
-            List<string> files = new List<string>();
-            string balance = GameDataFile("balance.json");
-            if (File.Exists(balance)) files.Add(balance);
-            string content = GameDataFile("content");
-            if (Directory.Exists(content))
-            {
-                string[] found = Directory.GetFiles(content, "*.json", SearchOption.TopDirectoryOnly);
-                Array.Sort(found, StringComparer.Ordinal);
-                files.AddRange(found);
-            }
+            List<string> files = new List<string>(Project.DataFiles());
             string source = BuilderSourceFile();
             if (File.Exists(source)) files.Add(source);
             return files.ToArray();
@@ -2178,8 +2118,8 @@ namespace GoodEnoughRepairs.EditorTools
 
         /// <summary>
         /// Every file a shot of the given scene depends on: the data files (see
-        /// DataFiles), the scene file, every prefab under Assets/Prefabs and every
-        /// script under Assets/Scripts/UX. A change in any of them, even one made by
+        /// DataFiles), the scene file, and the project's prefabs and view scripts
+        /// (IBuilderProject.ViewFiles). A change in any of them, even one made by
         /// another spec, retakes the shot. This only decides when a shot is taken.
         /// </summary>
         public static string[] ShotDependencies(string scenePath)
@@ -2190,20 +2130,7 @@ namespace GoodEnoughRepairs.EditorTools
                 string scene = Path.GetFullPath(scenePath);
                 if (File.Exists(scene)) files.Add(scene);
             }
-            string prefabs = Path.Combine(Application.dataPath, "Prefabs");
-            if (Directory.Exists(prefabs))
-            {
-                string[] found = Directory.GetFiles(prefabs, "*.prefab", SearchOption.AllDirectories);
-                Array.Sort(found, StringComparer.Ordinal);
-                files.AddRange(found);
-            }
-            string views = Path.Combine(Application.dataPath, "Scripts/UX");
-            if (Directory.Exists(views))
-            {
-                string[] found = Directory.GetFiles(views, "*.cs", SearchOption.AllDirectories);
-                Array.Sort(found, StringComparer.Ordinal);
-                files.AddRange(found);
-            }
+            files.AddRange(Project.ViewFiles());
             return files.ToArray();
         }
 
@@ -2225,9 +2152,9 @@ namespace GoodEnoughRepairs.EditorTools
 
         /// <summary>
         /// Refreshes every text element (TextKeyView) in the open scene, hidden
-        /// objects included, from the shared content. Text elements that no view
+        /// objects included, from the project's texts. Text elements that no view
         /// fills itself (labels in a hidden panel, for example) then show their
-        /// ui_text.json string and not the raw [key]. Returns how many were refreshed.
+        /// text and not the raw [key]. Returns how many were refreshed.
         /// </summary>
         public static int RefreshAllTexts()
         {
@@ -2247,28 +2174,32 @@ namespace GoodEnoughRepairs.EditorTools
         /// Shows how the builder's text fill works for one key, for tests. It makes
         /// a text element the way the builder does (before any content is loaded),
         /// optionally hides it like a closed panel, then, when contentLoaded is true,
-        /// loads the real content files and runs RefreshAllTexts. Returns the text
-        /// the element shows. The shared content is reset afterwards.
+        /// has the project load its texts (BeginSamples) and runs RefreshAllTexts.
+        /// Returns the text the element shows. The texts are emptied afterwards.
         /// </summary>
         public static string FillTextSample(string textKey, bool contentLoaded, bool hidden)
         {
             GameObject go = new GameObject("SampleText_" + textKey);
             try
             {
-                TextKeyView.SetShared(ContentData.Empty());
+                Project.ClearTexts();
                 SpecObject o = new SpecObject();
                 o.name = go.name;
                 o.textKey = textKey;
                 ApplyText(go, o, "sample");
                 go.SetActive(!hidden);
 
-                if (contentLoaded) TextKeyView.SetShared(LoadContent());
+                if (contentLoaded)
+                {
+                    string problem = Project.BeginSamples();
+                    if (problem != null) throw new InvalidOperationException(problem);
+                }
                 RefreshAllTexts();
                 return go.GetComponent<TextMesh>().text;
             }
             finally
             {
-                TextKeyView.SetShared(ContentData.Empty());
+                Project.ClearTexts();
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
@@ -2297,26 +2228,25 @@ namespace GoodEnoughRepairs.EditorTools
 
         /// <summary>
         /// Asks views to show their sample. Every view that is not a subject is
-        /// called first, in list order, each with its own fresh run (seeds 2, 3, ...),
-        /// then every subject, each with its own fresh run (seed 1). The dialog text
-        /// (default "release") and the conditions are passed on unchanged.
+        /// called first, in list order, each with its own seed (2, 3, ...), then every
+        /// subject, each with seed 1. The dialog text and the values are passed on
+        /// unchanged.
         /// </summary>
-        public static void ShowSamples(IList<ISampleView> views, IList<ISampleView> subjects, BalanceData balance,
-            ContentData content, string dialog, int[] conditions)
+        public static void ShowSamples(IList<ISampleView> views, IList<ISampleView> subjects, string dialog,
+            IList<SampleValue> values)
         {
-            string shownDialog = string.IsNullOrEmpty(dialog) ? DefaultDialog : dialog;
             int seed = 2;
             for (int i = 0; i < views.Count; i++)
             {
                 ISampleView v = views[i];
                 if (v == null || subjects.Contains(v)) continue;
-                v.ShowSample(RunFactory.Create(balance, content, seed), balance, false, shownDialog, conditions);
+                v.ShowSample(new SampleRequest(seed, false, dialog, values));
                 seed++;
             }
             for (int i = 0; i < subjects.Count; i++)
             {
                 if (subjects[i] == null) continue;
-                subjects[i].ShowSample(RunFactory.Create(balance, content, 1), balance, true, shownDialog, conditions);
+                subjects[i].ShowSample(new SampleRequest(1, true, dialog, values));
             }
         }
 
@@ -2332,7 +2262,7 @@ namespace GoodEnoughRepairs.EditorTools
             bool sceneChanged = false;
 
             // Anchors are read first: a missing one stops the build before any change.
-            // A missing Station instance is added under the station object (a scene change).
+            // A missing anchor root instance is added under the station object (a scene change).
             bool stationAdded;
             Dictionary<int, Transform> anchors = LoadAnchors(sc, specPath, out stationAdded);
             if (stationAdded) sceneChanged = true;
@@ -2471,7 +2401,7 @@ namespace GoodEnoughRepairs.EditorTools
             // An earlier shot counts only when it is newer than every file the picture
             // depends on: data files, the builder's source, the scene, the prefabs and
             // the view scripts. So a change made by another spec sharing the scene or
-            // a text change in ui_text.json gives a new shot.
+            // a change in a project text gives a new shot.
             bool shotCurrent = requested && !ShotIsStale(ShotPath(sc.screenshot), ShotDependencies(sc.path));
             if (ScreenshotDecision.ShouldPhotograph(requested, changed, shotCurrent))
             {
@@ -2483,7 +2413,7 @@ namespace GoodEnoughRepairs.EditorTools
                 bool refSize = sc.refWidth > 0f && sc.refHeight > 0f && (screenPlacement || AnyAnchor(sc));
                 int w = refSize ? Mathf.RoundToInt(sc.refWidth) : 1280;
                 int h = refSize ? Mathf.RoundToInt(sc.refHeight) : 720;
-                TakeScreenshot(subjects, cam, sc.screenshot, sc.sampleDialog, SampleOverrides(sc, specPath),
+                TakeScreenshot(subjects, cam, sc.screenshot, sc.sampleDialog, SampleValues(sc, specPath),
                     w, h, specPath);
                 photographed = true;
             }
@@ -2498,23 +2428,20 @@ namespace GoodEnoughRepairs.EditorTools
         // Done after the scene is saved: showing the sample changes the scene, and
         // that must not end up in the scene file.
         private static void TakeScreenshot(ISampleView[] subjects, Camera cam, string fileName, string dialog,
-            int[] conditions, int w, int h, string specPath)
+            SampleValue[] values, int w, int h, string specPath)
         {
-            BalanceData balance = LoadBalance();
-            if (balance == null) throw Fail(specPath, "the balance could not be loaded for the sample");
-
-            // The content is read once for this shot. Text elements read the shared
-            // content; in batch mode nothing else sets it.
-            ContentData content = LoadContent();
-            TextKeyView.SetShared(content);
+            // The project loads its sample data and texts once for this shot. Text
+            // elements read the project's texts; in batch mode nothing else sets them.
+            string problem = Project.BeginSamples();
+            if (problem != null) throw Fail(specPath, "the sample data could not be loaded: " + problem);
 
             // The text elements were filled when the prefab was built, before the
-            // content was loaded. Fill all of them again now, hidden panels included,
-            // so labels no view fills itself show their ui_text.json string.
+            // texts were loaded. Fill all of them again now, hidden panels included,
+            // so labels no view fills itself show their text.
             RefreshAllTexts();
 
             // Every view in the scene shows its own sample. Subjects come last.
-            ShowSamples(SceneSampleViews(), new List<ISampleView>(subjects), balance, content, dialog, conditions);
+            ShowSamples(SceneSampleViews(), new List<ISampleView>(subjects), dialog ?? "", values);
 
             RenderTexture rt = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32);
             RenderTexture oldTarget = cam.targetTexture;

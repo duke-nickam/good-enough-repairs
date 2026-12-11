@@ -85,7 +85,7 @@ namespace GoodEnoughRepairs
         [Test]
         public void ShowSample_ShowsTheLongestFallbackHint()
         {
-            BalanceData balance = EditorTools.PrefabSpecBuilder.LoadBalance();
+            BalanceData balance = EditorTools.GameBuilderSetup.LoadBalance();
             if (balance == null) Assert.Inconclusive("balance.json could not be loaded");
 
             MechanicLinesFile file = new MechanicLinesFile();

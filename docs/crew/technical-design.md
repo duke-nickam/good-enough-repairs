@@ -37,7 +37,7 @@ The namespace stays `GoodEnoughRepairs` in every folder. `UX/` is outside `Logic
 
 `GameDataAsset.cs`, `BalanceLoader.cs` and `ContentLoader.cs` live in `Data/`. In the game code, they are the only code that reads `TextAsset` data, uses `JsonUtility` on the data files and logs data errors with `Debug`. `BalanceData` and `ContentData` are plain `[Serializable]` classes (System only), so they stay in Logic.
 
-Scenes, prefabs, sprites and sound are not code. They are the show layer. Editor tools, such as the builder tool `Assets/Editor/PrefabSpecBuilder.cs`, are in `Assets/Editor` (Editor assembly, references UX).
+Scenes, prefabs, sprites and sound are not code. They are the show layer. Editor tools are in `Assets/Editor` (Editor assembly, references UX). The builder tool is game-neutral, in its own assembly: `Assets/Editor/SpecBuilder/` (`SpecBuilder.Editor`, references only UX's building blocks and TextMeshPro); what it needs to know about the game comes from `Assets/Editor/GameBuilderSetup.cs`, and views show samples through `ISampleView` with the game's `SampleSupport`.
 
 ## 3. Logic and show layer
 

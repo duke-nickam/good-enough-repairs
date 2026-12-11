@@ -45,9 +45,9 @@ namespace GoodEnoughRepairs.Tests
         [SetUp]
         public void SetUp()
         {
-            balance = PrefabSpecBuilder.LoadBalance();
+            balance = GameBuilderSetup.LoadBalance();
             Assert.IsNotNull(balance, "balance.json must load");
-            content = PrefabSpecBuilder.LoadContent();
+            content = GameBuilderSetup.LoadContent();
             TextKeyView.SetShared(content);
             margin = BarBand.SurplusMargin(balance.requiredFighterPercent, balance.requiredFreighterPercent);
 

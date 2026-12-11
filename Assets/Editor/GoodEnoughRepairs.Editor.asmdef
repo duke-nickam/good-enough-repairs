@@ -3,6 +3,7 @@
     "rootNamespace": "GoodEnoughRepairs.EditorTools",
     "references": [
         "GoodEnoughRepairs.UX",
+        "SpecBuilder.Editor",
         "GoodEnoughRepairs.Logic",
         "GoodEnoughRepairs.Data",
         "Unity.TextMeshPro"

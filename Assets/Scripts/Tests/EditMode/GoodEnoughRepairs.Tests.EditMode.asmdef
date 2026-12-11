@@ -8,6 +8,7 @@
         "GoodEnoughRepairs.Data",
         "GoodEnoughRepairs.UX",
         "GoodEnoughRepairs.Editor",
+        "SpecBuilder.Editor",
         "Unity.TextMeshPro"
     ],
     "includePlatforms": [

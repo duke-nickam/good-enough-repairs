@@ -228,6 +228,13 @@ namespace GoodEnoughRepairs
             }
         }
 
+        /// <summary>The builder's sample request, shown as this view's game sample below.</summary>
+        public void ShowSample(SampleRequest request)
+        {
+            ShowSample(SampleSupport.NewRun(request.Seed), SampleSupport.Balance, request.IsSubject,
+                SampleSupport.Dialog(request), SampleSupport.Conditions(request));
+        }
+
         /// <summary>
         /// Sample for the builder's screenshots. Every ship view shows a sample ship,
         /// so each bay that has a ship view holds a ship: its empty box is hidden, as

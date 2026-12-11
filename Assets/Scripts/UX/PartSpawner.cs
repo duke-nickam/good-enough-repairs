@@ -197,6 +197,13 @@ namespace GoodEnoughRepairs
             Reconcile();
         }
 
+        /// <summary>The builder's sample request, shown as this view's game sample below.</summary>
+        public void ShowSample(SampleRequest request)
+        {
+            ShowSample(SampleSupport.NewRun(request.Seed), SampleSupport.Balance, request.IsSubject,
+                SampleSupport.Dialog(request), SampleSupport.Conditions(request));
+        }
+
         /// <summary>Sample for screenshots: follows the views and draws what they show.</summary>
         public void ShowSample(Run sampleRun, BalanceData balance, bool isSubject, string dialog, int[] conditions)
         {

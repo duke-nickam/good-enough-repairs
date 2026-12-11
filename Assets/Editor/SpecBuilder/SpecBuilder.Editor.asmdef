@@ -1,0 +1,19 @@
+{
+    "name": "SpecBuilder.Editor",
+    "rootNamespace": "GoodEnoughRepairs.EditorTools",
+    "references": [
+        "GoodEnoughRepairs.UX",
+        "Unity.TextMeshPro"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
