@@ -7,9 +7,6 @@ namespace GoodEnoughRepairs.Tests
 {
     public class ShipFlightTests
     {
-        private const float Left = -10f;
-        private const float Right = 10f;
-
         private readonly List<Object> created = new List<Object>();
 
         [TearDown]
@@ -166,7 +163,7 @@ namespace GoodEnoughRepairs.Tests
             view.slotAreas = new SpriteRenderer[GameRules.PartSlotsPerShip];
             view.slotAreas[0] = slot;
 
-            view.UseFlightEdges(Left, Right);
+            view.UseFlightInTests();
             return view;
         }
 
@@ -187,7 +184,7 @@ namespace GoodEnoughRepairs.Tests
         }
 
         [Test]
-        public void View_NewShipStartsOffTheLeftEdge_AndUiShowsAfterLanding()
+        public void View_NewShipStartsLeftOfAndAboveItsPad_AndUiShowsAfterLanding()
         {
             Ship a, b;
             TwoShips(out a, out b);
@@ -198,7 +195,8 @@ namespace GoodEnoughRepairs.Tests
             view.Show(a, 10);
 
             Assert.IsTrue(view.IsFlying);
-            Assert.AreEqual(Left, picture.transform.position.x, 0.01f);
+            Assert.Less(picture.transform.position.x, 0f);  // the pad is at 0, 0
+            Assert.Greater(picture.transform.position.y, 0f);
             Assert.IsFalse(panel.activeSelf);
             Assert.IsTrue(view.UiHidden);
 
@@ -208,12 +206,13 @@ namespace GoodEnoughRepairs.Tests
             view.Step(1.5f);
             Assert.IsFalse(view.IsFlying);
             Assert.AreEqual(0f, picture.transform.position.x, 0.01f);
+            Assert.AreEqual(0f, picture.transform.position.y, 0.01f);
             Assert.IsTrue(panel.activeSelf);
             Assert.IsFalse(view.UiHidden);
         }
 
         [Test]
-        public void View_Release_HidesUiAndFliesOffToTheRight()
+        public void View_Release_HidesUiAndFliesOffToTheRightAndUp()
         {
             Ship a, b;
             TwoShips(out a, out b);
@@ -233,11 +232,14 @@ namespace GoodEnoughRepairs.Tests
 
             view.Step(1.25f);
             Assert.Greater(picture.transform.position.x, 0f);
+            float midY = picture.transform.position.y;
+            Assert.Greater(midY, 0f);
 
             view.Step(1.25f);
             Assert.IsFalse(view.IsFlying);
             Assert.IsNull(view.CurrentShip);
-            Assert.AreEqual(Right, picture.transform.position.x, 0.01f);
+            Assert.Greater(picture.transform.position.x, 0f);
+            Assert.Greater(picture.transform.position.y, midY);
             Assert.IsFalse(view.gameObject.activeSelf);
         }
 
@@ -265,7 +267,7 @@ namespace GoodEnoughRepairs.Tests
             view.Step(1.25f);
             Assert.AreSame(b, view.CurrentShip);
             Assert.AreEqual(FlightPhase.FlyingIn, view.FlightState);
-            Assert.AreEqual(Left, picture.transform.position.x, 0.01f);
+            Assert.Less(picture.transform.position.x, 0f);
             Assert.IsFalse(panel.activeSelf);
 
             view.Step(2.5f);

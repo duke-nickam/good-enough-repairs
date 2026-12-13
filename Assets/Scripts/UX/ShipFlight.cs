@@ -12,10 +12,10 @@ namespace GoodEnoughRepairs
     [Serializable]
     public sealed class ShipFlightSettings
     {
-        [Tooltip("Seconds a new ship takes to fly from the left screen edge to its pad.")]
+        [Tooltip("Seconds a new ship takes to fly in from the flight's start onto its pad.")]
         public float flyInSeconds = 2.5f;
 
-        [Tooltip("Seconds a released ship takes to fly from its pad to the right screen edge.")]
+        [Tooltip("Seconds a released ship takes to fly from its pad to the flight's end.")]
         public float flyOutSeconds = 2.5f;
     }
 
@@ -24,11 +24,11 @@ namespace GoodEnoughRepairs
     {
         /// <summary>No ship in the bay.</summary>
         Empty,
-        /// <summary>Flying in from the left edge to the pad.</summary>
+        /// <summary>Flying in from the flight's start to the pad.</summary>
         FlyingIn,
         /// <summary>On the pad.</summary>
         Landed,
-        /// <summary>Flying from the pad to the right edge.</summary>
+        /// <summary>Flying from the pad to the flight's end.</summary>
         FlyingOut
     }
 
@@ -36,8 +36,8 @@ namespace GoodEnoughRepairs
     /// The flight of one bay's ship, as plain steps with a given delta time, so
     /// tests can run it without a scene. It knows no sprites and no camera.
     ///
-    /// Position runs from 0 (off the left edge) through 1 (on the pad) to 2 (off
-    /// the right edge). The ship's controls show only when Landed. While a ship
+    /// Position runs from 0 (the flight's start) through 1 (on the pad) to 2 (the
+    /// flight's end); the view decides where those are. The ship's controls show only when Landed. While a ship
     /// flies out, a ship that arrives is held back (HasPending) and starts flying
     /// in only after the first one has left. The bay is locked while a ship flies.
     /// </summary>
@@ -76,7 +76,7 @@ namespace GoodEnoughRepairs
             get { return Phase == FlightPhase.Landed; }
         }
 
-        /// <summary>0 = off the left edge, 1 = on the pad, 2 = off the right edge.</summary>
+        /// <summary>0 = the flight's start, 1 = on the pad, 2 = the flight's end.</summary>
         public float Position
         {
             get

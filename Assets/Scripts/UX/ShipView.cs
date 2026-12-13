@@ -133,16 +133,18 @@ namespace GoodEnoughRepairs
     /// renderers. Only the one that matches the shown ship's type is shown. An
     /// empty bay shows neither. A picture that is not connected is skipped.
     ///
-    /// Flight (show layer only): a newly docked ship's picture starts off the left
-    /// screen edge and flies to its pad. The ship's UI group (every direct child of
-    /// this object except the two pictures: panel, parts, buy and release buttons)
-    /// is shown only after it has landed. On release the group hides and the
-    /// picture flies off to the right edge; the picture and ship shown during the
-    /// fly-out are the released ship's. A ship that docks meanwhile in the same bay
-    /// is held back and starts flying in only after the released one has left.
-    /// While a ship flies, this bay refuses drag, buy and release (IsFlying). The
-    /// times are in flightSettings. The screen edges come from the main camera. Without
-    /// a camera (or outside play mode) there is no flight: the ship shows at once.
+    /// Flight (show layer only): a newly docked ship's picture starts flightEndWidth
+    /// to the left of its pad and flightEndHeight above it, and glides down onto the
+    /// pad along the curves flightX and flightY. The ship's UI group (every direct
+    /// child of this object except the two pictures: panel, parts, buy and release
+    /// buttons) is shown only after it has landed. On release the group hides and
+    /// the picture flies the same way back up, to the right; the picture and ship
+    /// shown during the fly-out are the released ship's. A ship that docks meanwhile
+    /// in the same bay is held back and starts flying in only after the released one
+    /// has left. While a ship flies, this bay refuses drag, buy and release
+    /// (IsFlying). The times are in flightSettings; the curves and distances have
+    /// the designer's tuned values as defaults. Without a main camera (or outside
+    /// play mode) there is no flight: the ship shows at once.
     ///
     /// The parts themselves are Part objects (PartView) made by the PartSpawner.
     /// A slot only holds a Part object and hands it over (IPartHost): the part sits
@@ -193,10 +195,14 @@ namespace GoodEnoughRepairs
         [Tooltip("Fly-in and fly-out times in seconds.")]
         public ShipFlightSettings flightSettings = new ShipFlightSettings();
 
-        [SerializeField] private AnimationCurve flightX;
-        [SerializeField] private AnimationCurve flightY;
+        [Tooltip("How far along its sideways way the ship is (0 start, 1 on the pad) over the fly-in time (0-1).")]
+        [SerializeField] private AnimationCurve flightX = DefaultFlightX();
+        [Tooltip("How far along its way down the ship is (0 start, 1 on the pad) over the fly-in time (0-1).")]
+        [SerializeField] private AnimationCurve flightY = DefaultFlightY();
+        [Tooltip("Sideways distance from the pad where the flight starts (left) and ends (right), in world units.")]
         [SerializeField] private float flightEndWidth = 20f;
-        [SerializeField] private float flightEndHeight = 8f;
+        [Tooltip("Height above the pad where the flight starts and ends, in world units.")]
+        [SerializeField] private float flightEndHeight = 7.1f;
 
         [Header("Parts")]
         [Tooltip("Five anchors, in order: engine, hull plate, shield generator, thruster, power core. The Part object of the slot sits under its anchor.")]
@@ -252,9 +258,7 @@ namespace GoodEnoughRepairs
 
         // flight
         private ShipFlight flight;
-        private bool edgesFixed;
-        private float edgeLeftX;
-        private float edgeRightX;
+        private bool flightInTests;
         private Ship pendingShip;
         private int pendingMargin;
         private int[] pendingOverrides;
@@ -298,40 +302,34 @@ namespace GoodEnoughRepairs
 
         // ---- flight
 
-        /// <summary>
-        /// Uses fixed world X values for the left and right screen edges instead of
-        /// the camera, and turns the flight on even outside play mode. For tests.
-        /// </summary>
-        public void UseFlightEdges(float leftX, float rightX)
+        /// <summary>Turns the flight on without a camera and outside play mode. For tests.</summary>
+        public void UseFlightInTests()
         {
-            edgesFixed = true;
-            edgeLeftX = leftX;
-            edgeRightX = rightX;
+            flightInTests = true;
         }
 
         private bool FlightAvailable()
         {
             if (flightSettings == null) return false;
-            if (edgesFixed) return true;
+            if (flightInTests) return true;
             return Application.isPlaying && Camera.main != null;
         }
 
-        private bool TryGetEdges(out float left, out float right)
+        // The designer's tuned fly-in curves (Dec 6), the defaults of every ship view.
+        private static AnimationCurve DefaultFlightX()
         {
-            if (edgesFixed)
-            {
-                left = edgeLeftX;
-                right = edgeRightX;
-                return true;
-            }
-            left = 0f;
-            right = 0f;
-            Camera cam = Camera.main;
-            if (cam == null) return false;
-            float depth = Mathf.Abs(cam.transform.position.z);
-            left = cam.ViewportToWorldPoint(new Vector3(0f, 0.5f, depth)).x;
-            right = cam.ViewportToWorldPoint(new Vector3(1f, 0.5f, depth)).x;
-            return true;
+            Keyframe land = new Keyframe(0.95f, 1f, 0f, 0f, 0.42495307f, 0.33333334f);
+            land.weightedMode = WeightedMode.In;
+            return new AnimationCurve(new Keyframe(0f, 0f, 2f, 2f), land, new Keyframe(1f, 1f, 0f, 0f));
+        }
+
+        private static AnimationCurve DefaultFlightY()
+        {
+            Keyframe start = new Keyframe(0f, 0f, -0.010204081f, -0.010204081f, 0f, 0.7f);
+            start.weightedMode = WeightedMode.Out;
+            Keyframe land = new Keyframe(1f, 1f, 0.02197816f, 0.02197816f, 0.21666664f, 0f);
+            land.weightedMode = WeightedMode.In;
+            return new AnimationCurve(start, land);
         }
 
         private void EnsureFlight()
@@ -355,55 +353,29 @@ namespace GoodEnoughRepairs
             if (freighterPicture != null) freighterPicture.transform.localPosition = homeFreighter;
         }
 
-        // Puts both pictures at the flight position, between the edges and the pad.
+        // Puts both pictures at the flight position.
         private void PlacePictures()
         {
             if (flight == null) return;
             PlacePicturesAt(flight.Position);
         }
 
-        // Puts both pictures at a flight position: 0 left edge, 1 pad, 2 right edge.
+        // Puts both pictures at a flight position: 0 start (left, up), 1 on the pad,
+        // 2 end (right, up). The fly-out runs the fly-in curves backwards.
         private void PlacePicturesAt(float pos)
         {
-            float left;
-            float right;
-            if (!TryGetEdges(out left, out right))
-            {
-                PutPicturesHome();
-                return;
-            }
-            PlacePicture(fighterPicture, homeFighter, left, right, pos);
-            PlacePicture(freighterPicture, homeFreighter, left, right, pos);
+            PlacePicture(fighterPicture, homeFighter, pos);
+            PlacePicture(freighterPicture, homeFreighter, pos);
         }
 
-        private void PlacePicture(SpriteRenderer picture, Vector3 homeLocal, float left, float right, float pos)
+        private void PlacePicture(SpriteRenderer picture, Vector3 homeLocal, float pos)
         {
             if (picture == null) return;
             Vector3 pad = transform.TransformPoint(homeLocal);
-            float half = picture.sprite != null
-                ? picture.sprite.bounds.size.x * Mathf.Abs(picture.transform.lossyScale.x) * 0.5f
-                : 0f;
-            //float x = pos <= 1f
-            //    ? Mathf.Lerp(left - half, pad.x, pos)
-            //    : Mathf.Lerp(pad.x, right + half, pos - 1f);
-
-            float posX = pos <= 1
-                ? flightX.Evaluate(pos)
-                : flightX.Evaluate(2 - pos);
-
-            float x = pos <= 1f
-                ? Mathf.Lerp(pad.x - flightEndWidth, pad.x, posX)
-                : Mathf.Lerp(pad.x + flightEndWidth, pad.x, posX);
-
-            float posY = pos < 1
-                ? flightY.Evaluate(pos)
-                : flightY.Evaluate(2 - pos);
-
-            float y = pos <= 1f
-                ? Mathf.Lerp(pad.y + flightEndHeight, pad.y, posY)
-                : Mathf.Lerp(pad.y + flightEndHeight, pad.y, posY);
-
-            //picture.transform.position = new Vector3(x, pad.y, pad.z);
+            float t = pos <= 1f ? pos : 2f - pos;  // how far in: 0 at either end, 1 on the pad
+            float side = pos <= 1f ? -flightEndWidth : flightEndWidth;
+            float x = Mathf.Lerp(pad.x + side, pad.x, flightX.Evaluate(t));
+            float y = Mathf.Lerp(pad.y + flightEndHeight, pad.y, flightY.Evaluate(t));
             picture.transform.position = new Vector3(x, y, pad.z);
         }
 
@@ -498,7 +470,7 @@ namespace GoodEnoughRepairs
                 {
                     pendingShip = null;
                     pendingOverrides = null;
-                    // The picture ends off the right edge, also when the view hides.
+                    // The picture ends at the flight's end (right, up), also when the view hides.
                     PlacePicturesAt(2f);
                     ShowNow(null, surplusMargin, null);
                 }
