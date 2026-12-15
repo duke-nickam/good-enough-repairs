@@ -282,17 +282,21 @@ namespace GoodEnoughRepairs.Tests
             return v.CurrentShip == null ? 0 : IdOf(v.CurrentShip);
         }
 
-        /// <summary>The payment of the ship in a bay.</summary>
+        /// <summary>The payment number shown on the ship in a bay (read from its payment text).</summary>
         public int ShipPayment(int bay)
         {
             ShipView v = RequireShipView(bay);
             Assert.IsNotNull(v.CurrentShip, "Bay " + bay + " shows no ship.");
-            return v.CurrentShip.Payment;
+            string text = TextOf(v.paymentText);
+            int value;
+            Assert.IsTrue(TryParseNumber(text, out value),
+                "Bay " + bay + " shows no readable payment: \"" + text + "\".");
+            return value;
         }
 
         /// <summary>
         /// True when a bay's ship passes as shown: every slot holds a part and no
-        /// buy button is active. It uses only what is on screen, no game rule.
+        /// buy button is active (ShipView.IsBuyActive, which sets the button color).
         /// </summary>
         public bool ShipPasses(int bay)
         {
