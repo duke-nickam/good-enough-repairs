@@ -1,6 +1,6 @@
 using System;
 using System.Collections;
-using System.Runtime.CompilerServices;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
@@ -36,6 +36,11 @@ namespace GoodEnoughRepairs.Tests
         private readonly InputTestFixture input;
         private readonly Mouse mouse;
         private StationView station;
+
+        // Every ship and part object the driver has seen. An object's id is its
+        // place in this list (plus one), so ids are unique and stable while the
+        // driver lives.
+        private readonly List<object> seenObjects = new List<object>();
 
         /// <summary>True when the last part drag picked the part up (set while the button was held).</summary>
         public bool LastDragPickedUp { get; private set; }
@@ -135,7 +140,11 @@ namespace GoodEnoughRepairs.Tests
         /// <summary>The day number the day start screen shows.</summary>
         public int DayStartDay
         {
-            get { return Station.dayStartView.ShownDay; }
+            get
+            {
+                Assert.IsNotNull(Station.dayStartView, "The scene has no day start screen.");
+                return Station.dayStartView.ShownDay;
+            }
         }
 
         /// <summary>True while the end-of-day summary is open.</summary>
@@ -206,6 +215,7 @@ namespace GoodEnoughRepairs.Tests
         /// <summary>Screen position of the day start screen's Start button.</summary>
         public Vector2 StartButtonScreen()
         {
+            Assert.IsNotNull(Station.dayStartView, "The scene has no day start screen.");
             Button b = Station.dayStartView.startButton;
             Assert.IsNotNull(b, "The day start screen has no Start button.");
             return ScreenOfUi(b);
@@ -263,12 +273,13 @@ namespace GoodEnoughRepairs.Tests
 
         /// <summary>
         /// An id of the ship in a bay (0 for none). Two calls give the same id
-        /// while it is the same ship. It is not a game number.
+        /// while it is the same ship, and two ships never share an id. It is not
+        /// a game number.
         /// </summary>
         public int ShipId(int bay)
         {
             ShipView v = RequireShipView(bay);
-            return v.CurrentShip == null ? 0 : RuntimeHelpers.GetHashCode(v.CurrentShip);
+            return v.CurrentShip == null ? 0 : IdOf(v.CurrentShip);
         }
 
         /// <summary>The payment of the ship in a bay.</summary>
@@ -279,16 +290,19 @@ namespace GoodEnoughRepairs.Tests
             return v.CurrentShip.Payment;
         }
 
-        /// <summary>True when every part of a bay's ship is there and at or above the ship's required level.</summary>
+        /// <summary>
+        /// True when a bay's ship passes as shown: every slot holds a part and no
+        /// buy button is active. It uses only what is on screen, no game rule.
+        /// </summary>
         public bool ShipPasses(int bay)
         {
             ShipView v = RequireShipView(bay);
-            Ship ship = v.CurrentShip;
-            Assert.IsNotNull(ship, "Bay " + bay + " shows no ship.");
+            Assert.IsNotNull(v.CurrentShip, "Bay " + bay + " shows no ship.");
             for (int i = 0; i < GameRules.PartSlotsPerShip; i++)
             {
-                Part p = ship.GetPart(PartTypes.All[i]);
-                if (p == null || p.Condition < ship.RequiredLevel) return false;
+                PartView p = ShipPartView(bay, i);
+                if (p == null || p.ShownPart == null) return false;
+                if (BuyActive(bay, i)) return false;
             }
             return true;
         }
@@ -312,14 +326,15 @@ namespace GoodEnoughRepairs.Tests
 
         /// <summary>
         /// An id of the part on a ship slot. The same part keeps its id when it
-        /// moves to another slot. Fails when the slot is empty.
+        /// moves to another slot, and two parts never share an id. Fails when the
+        /// slot is empty.
         /// </summary>
         public int ShipPartId(int bay, int slot)
         {
             PartView p = ShipPartView(bay, slot);
             Assert.IsNotNull(p, "Bay " + bay + " shows no part in slot " + slot + ".");
             Assert.IsNotNull(p.ShownPart, "Bay " + bay + " slot " + slot + " shows an empty part.");
-            return RuntimeHelpers.GetHashCode(p.ShownPart);
+            return IdOf(p.ShownPart);
         }
 
         /// <summary>True when an inventory slot (0-9) holds a part object.</summary>
@@ -343,7 +358,7 @@ namespace GoodEnoughRepairs.Tests
             PartView p = InventoryPartView(slot);
             Assert.IsNotNull(p, "Inventory slot " + slot + " shows no part.");
             Assert.IsNotNull(p.ShownPart, "Inventory slot " + slot + " shows an empty part.");
-            return RuntimeHelpers.GetHashCode(p.ShownPart);
+            return IdOf(p.ShownPart);
         }
 
         /// <summary>True when the buy button of a slot is active.</summary>
@@ -488,6 +503,18 @@ namespace GoodEnoughRepairs.Tests
 
         // ---- internals
 
+        // The id of an object: its place in the list of objects seen so far (plus
+        // one, so 0 stays free for "none"). Added on first sight, compared by reference.
+        private int IdOf(object o)
+        {
+            for (int i = 0; i < seenObjects.Count; i++)
+            {
+                if (ReferenceEquals(seenObjects[i], o)) return i + 1;
+            }
+            seenObjects.Add(o);
+            return seenObjects.Count;
+        }
+
         private IEnumerator DragPart(PartView part, Vector2 from, Vector2 to)
         {
             Vector3 startWorld = part.transform.position;
@@ -572,6 +599,11 @@ namespace GoodEnoughRepairs.Tests
             return view.textMesh.text;
         }
 
+        /// <summary>
+        /// Reads a whole number from shown text. The number it reads must be the
+        /// first number in the text: any other number before it is not skipped.
+        /// A minus sign and thousands separators (space, comma, dot) are accepted.
+        /// </summary>
         private static bool TryParseNumber(string text, out int value)
         {
             value = 0;

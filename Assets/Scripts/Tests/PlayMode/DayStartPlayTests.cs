@@ -10,7 +10,8 @@ namespace GoodEnoughRepairs.Tests
     /// in and land, and a landed ship's part can be dragged. Only the simulated
     /// mouse drives the game. The test reads, through MainSceneDriver only: whether
     /// the day start screen is shown and its day number, which bays show a ship,
-    /// and the condition of the part on a ship slot and in an inventory slot. The
+    /// whether the dragged part was picked up and followed the mouse, and the
+    /// condition of the part on a ship slot and in an inventory slot. The
     /// scene's first run uses a fixed seed.
     /// </summary>
     public sealed class DayStartPlayTests : InputTestFixture
