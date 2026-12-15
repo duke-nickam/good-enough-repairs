@@ -9,6 +9,7 @@
   "modules": [
     "unity"
   ],
+  "review_notes": "auto",
   "gdd": "docs/Good Enough Repairs - GDD.md",
   "production_plan": "docs/production-plan.md",
   "team_docs": [
