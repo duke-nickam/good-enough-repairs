@@ -1,6 +1,5 @@
 using System.Collections;
 using NUnit.Framework;
-using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.TestTools;
 
@@ -9,11 +8,13 @@ namespace GoodEnoughRepairs.Tests
     /// <summary>
     /// Play mode case 1: the day start screen shows, Start closes it, ships fly
     /// in and land, and a landed ship's part can be dragged. Only the simulated
-    /// mouse drives the game; the scene's first run uses a fixed seed.
+    /// mouse drives the game. The test reads, through MainSceneDriver only: whether
+    /// the day start screen is shown and its day number, which bays show a ship,
+    /// and the condition of the part on a ship slot and in an inventory slot. The
+    /// scene's first run uses a fixed seed.
     /// </summary>
     public sealed class DayStartPlayTests : InputTestFixture
     {
-        private const float FlightTimeout = 15f;
         private const int EngineSlot = 0;
         private const int FirstInventorySlot = 0;
 
@@ -30,49 +31,28 @@ namespace GoodEnoughRepairs.Tests
             Assert.AreEqual(1, driver.DayStartDay);
             Assert.IsFalse(driver.ShipShown(0), "A ship is shown before Start was pressed.");
 
-            // Start closes it (click again if the first click was lost).
-            for (int attempt = 0; attempt < 3 && driver.DayStartShown; attempt++)
-            {
-                yield return driver.Click(driver.StartButtonScreen());
-                yield return driver.WaitFrames(5);
-            }
-            yield return driver.WaitUntil(delegate { return !driver.DayStartShown; },
-                "the day start screen to close after Start", 5f);
+            // Start is clicked once and closes the screen.
+            yield return driver.PressStart();
 
             // Ships fly in and land.
             yield return driver.WaitUntil(delegate { return driver.ShipShown(0); },
                 "the first ship to appear", 5f);
-            yield return driver.WaitUntil(delegate { return driver.AllShipsLanded; },
-                "all three ships to land", FlightTimeout);
-            yield return driver.WaitFrames(3);
+            yield return driver.WaitForShipsToLand();
 
             // A part of ship 1 can be picked up and moved.
-            PartView part = driver.ShipPart(0, EngineSlot);
-            Assert.IsNotNull(part, "Ship 1 shows no part in its engine slot.");
-            Assert.IsNotNull(part.ShownPart, "Ship 1's engine part shows no part.");
-            int condition = part.ShownPart.Condition;
-            Vector2 from = driver.ShipPartScreen(0, EngineSlot);
-            Vector3 startWorld = part.transform.position;
-            Vector2 to = driver.InventorySlotScreen(FirstInventorySlot);
-            Assert.IsNull(driver.InventoryPart(FirstInventorySlot), "The inventory slot is not empty at the start.");
+            Assert.IsTrue(driver.HasShipPart(0, EngineSlot), "Ship 1 shows no part in its engine slot.");
+            int condition = driver.ShipPartCondition(0, EngineSlot);
+            Assert.IsFalse(driver.HasInventoryPart(FirstInventorySlot), "The inventory slot is not empty at the start.");
 
-            bool pickedUp = false;
-            bool moved = false;
-            yield return driver.Drag(from, to, 8, delegate
-            {
-                pickedUp = part.IsDragging;
-                moved = (part.transform.position - startWorld).sqrMagnitude > 0.01f;
-            });
+            yield return driver.DragShipPartToInventory(0, EngineSlot, FirstInventorySlot);
 
-            Assert.IsTrue(pickedUp, "The part was not picked up by the drag.");
-            Assert.IsTrue(moved, "The part did not follow the mouse.");
+            Assert.IsTrue(driver.LastDragPickedUp, "The part was not picked up by the drag.");
+            Assert.IsTrue(driver.LastDragFollowedMouse, "The part did not follow the mouse.");
 
             // The drop worked: the part now sits in the inventory slot.
-            PartView stored = driver.InventoryPart(FirstInventorySlot);
-            Assert.IsNotNull(stored, "The dropped part is not in the inventory slot.");
-            Assert.IsNotNull(stored.ShownPart);
-            Assert.AreEqual(condition, stored.ShownPart.Condition);
-            Assert.IsNull(driver.ShipPart(0, EngineSlot), "The ship's engine slot should be empty after the move.");
+            Assert.IsTrue(driver.HasInventoryPart(FirstInventorySlot), "The dropped part is not in the inventory slot.");
+            Assert.AreEqual(condition, driver.InventoryPartCondition(FirstInventorySlot));
+            Assert.IsFalse(driver.HasShipPart(0, EngineSlot), "The ship's engine slot should be empty after the move.");
         }
     }
 }

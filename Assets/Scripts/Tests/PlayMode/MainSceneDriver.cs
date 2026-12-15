@@ -1,5 +1,7 @@
 using System;
 using System.Collections;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -12,8 +14,14 @@ namespace GoodEnoughRepairs.Tests
     /// Shared helper for Play mode tests of Main.unity. It loads the scene, drives
     /// the game with the Input System's simulated mouse only, and answers "where
     /// is X on screen" and "what is shown now". Tests never touch a view's fields
-    /// or the game's commands: every lookup lives here, so a later move of a
-    /// control to another kind of UI changes only this file.
+    /// or the game's commands, and never name a view type: every lookup lives
+    /// here, so a later move of a control to another kind of UI changes only this
+    /// file. The driver hands out numbers, booleans and screen points, not views.
+    ///
+    /// What it reads: the ship views (ship, parts, buy and release buttons), the
+    /// inventory panel, the warning dialog (open, price text, Confirm button), the
+    /// credits counter text, the day start screen and the day summary. Text is read
+    /// from the TextKeyView's textMesh. Slot and bay numbers are bounds-checked.
     ///
     /// Use it from a test class that inherits InputTestFixture (it queues the
     /// mouse events through that fixture). Create it inside the test body (not in
@@ -28,6 +36,12 @@ namespace GoodEnoughRepairs.Tests
         private readonly InputTestFixture input;
         private readonly Mouse mouse;
         private StationView station;
+
+        /// <summary>True when the last part drag picked the part up (set while the button was held).</summary>
+        public bool LastDragPickedUp { get; private set; }
+
+        /// <summary>True when the last dragged part followed the mouse (moved on screen while held).</summary>
+        public bool LastDragFollowedMouse { get; private set; }
 
         public MainSceneDriver(InputTestFixture fixture)
         {
@@ -50,7 +64,7 @@ namespace GoodEnoughRepairs.Tests
             }, "the station to start a run", DefaultTimeout);
             // Let the views and the UI input module settle.
             yield return WaitFrames(5);
-            // Make sure the simulated mouse is the pointer the views read.
+            // The mouse is added after InputTestFixture.Setup, so make it the current pointer.
             mouse.MakeCurrent();
         }
 
@@ -79,7 +93,33 @@ namespace GoodEnoughRepairs.Tests
             }
         }
 
-        // ---- what is on screen
+        // ---- day flow
+
+        /// <summary>Clicks Start once, then waits until the day start screen has closed.</summary>
+        public IEnumerator PressStart()
+        {
+            Assert.IsTrue(DayStartShown, "The day start screen is not shown, so Start cannot be pressed.");
+            yield return Click(StartButtonScreen());
+            yield return WaitUntil(delegate { return !DayStartShown; },
+                "the day start screen to close after Start", 5f);
+        }
+
+        /// <summary>Waits until all three ships have landed.</summary>
+        public IEnumerator WaitForShipsToLand()
+        {
+            yield return WaitUntil(delegate { return AllShipsLanded; },
+                "all three ships to land", DefaultTimeout);
+            yield return WaitFrames(3);
+        }
+
+        /// <summary>Presses Start once and waits until all ships have landed.</summary>
+        public IEnumerator StartDay()
+        {
+            yield return PressStart();
+            yield return WaitForShipsToLand();
+        }
+
+        // ---- what is on screen: day start, summary, credits, warning
 
         /// <summary>True while the day start screen is shown.</summary>
         public bool DayStartShown
@@ -97,6 +137,81 @@ namespace GoodEnoughRepairs.Tests
         {
             get { return Station.dayStartView.ShownDay; }
         }
+
+        /// <summary>True while the end-of-day summary is open.</summary>
+        public bool DaySummaryShown
+        {
+            get
+            {
+                Assert.IsNotNull(Station.summaryView, "The scene has no day summary.");
+                return Station.summaryView.IsOpen;
+            }
+        }
+
+        /// <summary>The number in the credits counter's text.</summary>
+        public int CreditsShown
+        {
+            get
+            {
+                Assert.IsNotNull(Station.creditsView, "The scene has no credits counter.");
+                string text = TextOf(Station.creditsView.creditsText);
+                int value;
+                Assert.IsTrue(TryParseNumber(text, out value), "The credits text has no number: \"" + text + "\".");
+                return value;
+            }
+        }
+
+        /// <summary>True while a warning dialog is open.</summary>
+        public bool WarningOpen
+        {
+            get
+            {
+                Assert.IsNotNull(Station.warningView, "The scene has no warning dialog.");
+                return Station.warningView.IsOpen;
+            }
+        }
+
+        /// <summary>The price number in the open buy warning's text.</summary>
+        public int WarningPriceShown
+        {
+            get
+            {
+                Assert.IsNotNull(Station.warningView, "The scene has no warning dialog.");
+                string text = TextOf(Station.warningView.buyPriceText);
+                int value;
+                Assert.IsTrue(TryParseNumber(text, out value), "The warning shows no readable price: \"" + text + "\".");
+                return value;
+            }
+        }
+
+        /// <summary>Screen position of the warning's Confirm button.</summary>
+        public Vector2 ConfirmButtonScreen()
+        {
+            Assert.IsNotNull(Station.warningView, "The scene has no warning dialog.");
+            Button b = Station.warningView.confirmUiButton;
+            Assert.IsNotNull(b, "The warning has no Confirm button.");
+            return ScreenOfUi(b);
+        }
+
+        /// <summary>Clicks Confirm once, then waits until the warning has closed.</summary>
+        public IEnumerator ConfirmWarning()
+        {
+            Assert.IsTrue(WarningOpen, "No warning is open, so there is nothing to confirm.");
+            yield return Click(ConfirmButtonScreen());
+            yield return WaitUntil(delegate { return !WarningOpen; },
+                "the warning to close after Confirm", 5f);
+            yield return WaitFrames(3);
+        }
+
+        /// <summary>Screen position of the day start screen's Start button.</summary>
+        public Vector2 StartButtonScreen()
+        {
+            Button b = Station.dayStartView.startButton;
+            Assert.IsNotNull(b, "The day start screen has no Start button.");
+            return ScreenOfUi(b);
+        }
+
+        // ---- what is on screen: ships
 
         /// <summary>True when a bay's ship has landed (shown, not flying).</summary>
         public bool ShipLanded(int bay)
@@ -126,40 +241,153 @@ namespace GoodEnoughRepairs.Tests
             return v != null && v.gameObject.activeInHierarchy && v.CurrentShip != null;
         }
 
-        /// <summary>The part object on a ship slot (bay 0-2, slot 0-4), or null.</summary>
-        public PartView ShipPart(int bay, int slot)
+        /// <summary>True when any bay shows a ship.</summary>
+        public bool AnyShipShown
         {
-            ShipView v = ShipViewOf(bay);
-            return v == null ? null : v.PartViewAt(slot);
+            get
+            {
+                for (int i = 0; i < GameRules.DockingBays; i++)
+                {
+                    if (ShipShown(i)) return true;
+                }
+                return false;
+            }
         }
 
-        /// <summary>The part object in an inventory slot (0-9), or null.</summary>
-        public PartView InventoryPart(int slot)
+        /// <summary>True while a bay's ship flies in or out.</summary>
+        public bool ShipFlying(int bay)
         {
-            return Station.inventoryView == null ? null : Station.inventoryView.PartViewAt(slot);
+            ShipView v = RequireShipView(bay);
+            return v.IsFlying;
         }
 
-        /// <summary>Screen position of the day start screen's Start button.</summary>
-        public Vector2 StartButtonScreen()
+        /// <summary>
+        /// An id of the ship in a bay (0 for none). Two calls give the same id
+        /// while it is the same ship. It is not a game number.
+        /// </summary>
+        public int ShipId(int bay)
         {
-            Button b = Station.dayStartView.startButton;
-            Assert.IsNotNull(b, "The day start screen has no Start button.");
-            return ScreenOfUi(b);
+            ShipView v = RequireShipView(bay);
+            return v.CurrentShip == null ? 0 : RuntimeHelpers.GetHashCode(v.CurrentShip);
         }
+
+        /// <summary>The payment of the ship in a bay.</summary>
+        public int ShipPayment(int bay)
+        {
+            ShipView v = RequireShipView(bay);
+            Assert.IsNotNull(v.CurrentShip, "Bay " + bay + " shows no ship.");
+            return v.CurrentShip.Payment;
+        }
+
+        /// <summary>True when every part of a bay's ship is there and at or above the ship's required level.</summary>
+        public bool ShipPasses(int bay)
+        {
+            ShipView v = RequireShipView(bay);
+            Ship ship = v.CurrentShip;
+            Assert.IsNotNull(ship, "Bay " + bay + " shows no ship.");
+            for (int i = 0; i < GameRules.PartSlotsPerShip; i++)
+            {
+                Part p = ship.GetPart(PartTypes.All[i]);
+                if (p == null || p.Condition < ship.RequiredLevel) return false;
+            }
+            return true;
+        }
+
+        // ---- what is on screen: parts
+
+        /// <summary>True when a ship slot (bay 0-2, slot 0-4) holds a part object.</summary>
+        public bool HasShipPart(int bay, int slot)
+        {
+            return ShipPartView(bay, slot) != null;
+        }
+
+        /// <summary>Condition (0-100) of the part on a ship slot. Fails when the slot is empty.</summary>
+        public int ShipPartCondition(int bay, int slot)
+        {
+            PartView p = ShipPartView(bay, slot);
+            Assert.IsNotNull(p, "Bay " + bay + " shows no part in slot " + slot + ".");
+            Assert.IsNotNull(p.ShownPart, "Bay " + bay + " slot " + slot + " shows an empty part.");
+            return p.ShownPart.Condition;
+        }
+
+        /// <summary>
+        /// An id of the part on a ship slot. The same part keeps its id when it
+        /// moves to another slot. Fails when the slot is empty.
+        /// </summary>
+        public int ShipPartId(int bay, int slot)
+        {
+            PartView p = ShipPartView(bay, slot);
+            Assert.IsNotNull(p, "Bay " + bay + " shows no part in slot " + slot + ".");
+            Assert.IsNotNull(p.ShownPart, "Bay " + bay + " slot " + slot + " shows an empty part.");
+            return RuntimeHelpers.GetHashCode(p.ShownPart);
+        }
+
+        /// <summary>True when an inventory slot (0-9) holds a part object.</summary>
+        public bool HasInventoryPart(int slot)
+        {
+            return InventoryPartView(slot) != null;
+        }
+
+        /// <summary>Condition (0-100) of the part in an inventory slot. Fails when it is empty.</summary>
+        public int InventoryPartCondition(int slot)
+        {
+            PartView p = InventoryPartView(slot);
+            Assert.IsNotNull(p, "Inventory slot " + slot + " shows no part.");
+            Assert.IsNotNull(p.ShownPart, "Inventory slot " + slot + " shows an empty part.");
+            return p.ShownPart.Condition;
+        }
+
+        /// <summary>The id of the part in an inventory slot (see ShipPartId).</summary>
+        public int InventoryPartId(int slot)
+        {
+            PartView p = InventoryPartView(slot);
+            Assert.IsNotNull(p, "Inventory slot " + slot + " shows no part.");
+            Assert.IsNotNull(p.ShownPart, "Inventory slot " + slot + " shows an empty part.");
+            return RuntimeHelpers.GetHashCode(p.ShownPart);
+        }
+
+        /// <summary>True when the buy button of a slot is active.</summary>
+        public bool BuyActive(int bay, int slot)
+        {
+            ShipView v = RequireShipView(bay);
+            CheckSlot(slot);
+            return v.IsBuyActive(slot);
+        }
+
+        // ---- screen positions
 
         /// <summary>Screen position of a ship part slot (bay 0-2, slot 0-4).</summary>
         public Vector2 ShipPartScreen(int bay, int slot)
         {
-            ShipView v = ShipViewOf(bay);
-            Assert.IsNotNull(v, "Bay " + bay + " has no ship view.");
+            ShipView v = RequireShipView(bay);
+            CheckSlot(slot);
             SpriteRenderer area = v.slotAreas[slot];
             Assert.IsNotNull(area, "Bay " + bay + " slot " + slot + " has no slot area.");
             return ScreenOfWorld(area.bounds.center);
         }
 
+        /// <summary>Screen position of a slot's buy button.</summary>
+        public Vector2 BuyButtonScreen(int bay, int slot)
+        {
+            ShipView v = RequireShipView(bay);
+            CheckSlot(slot);
+            SpriteRenderer b = v.buyButtons[slot];
+            Assert.IsNotNull(b, "Bay " + bay + " has no buy button for slot " + slot + ".");
+            return ScreenOfWorld(b.bounds.center);
+        }
+
+        /// <summary>Screen position of a bay's release button.</summary>
+        public Vector2 ReleaseButtonScreen(int bay)
+        {
+            ShipView v = RequireShipView(bay);
+            Assert.IsNotNull(v.releaseButton, "Bay " + bay + " has no release button.");
+            return ScreenOfWorld(v.releaseButton.bounds.center);
+        }
+
         /// <summary>Screen position of an inventory slot (0-9).</summary>
         public Vector2 InventorySlotScreen(int slot)
         {
+            CheckInventorySlot(slot);
             InventoryView inv = Station.inventoryView;
             Assert.IsNotNull(inv, "The scene has no inventory panel.");
             SpriteRenderer area = inv.slots[slot].area;
@@ -174,12 +402,6 @@ namespace GoodEnoughRepairs.Tests
             Assert.IsNotNull(cam, "There is no main camera.");
             Vector3 p = cam.WorldToScreenPoint(world);
             return new Vector2(p.x, p.y);
-        }
-
-        /// <summary>Screen position of the center of a part object on screen.</summary>
-        public Vector2 ScreenOfPart(PartView part)
-        {
-            return ScreenOfWorld(part.transform.position);
         }
 
         // ---- the mouse
@@ -205,11 +427,16 @@ namespace GoodEnoughRepairs.Tests
             yield return null;
         }
 
-        /// <summary>Moves to a screen position, presses, releases.</summary>
+        /// <summary>
+        /// Moves to a screen position, presses, releases. The extra frames after the
+        /// move are required: the mouse is added after InputTestFixture.Setup, so the
+        /// UI input module only sees its position one or two frames after the move,
+        /// and a press sent at once would hit the old position and be lost.
+        /// </summary>
         public IEnumerator Click(Vector2 screen)
         {
             yield return MoveMouse(screen);
-            yield return null;
+            yield return WaitFrames(2);
             yield return PressMouse();
             yield return null;
             yield return ReleaseMouse();
@@ -224,7 +451,7 @@ namespace GoodEnoughRepairs.Tests
         {
             if (steps < 1) steps = 1;
             yield return MoveMouse(from);
-            yield return null;
+            yield return WaitFrames(2);
             yield return PressMouse();
             yield return null;
             for (int i = 1; i <= steps; i++)
@@ -237,7 +464,42 @@ namespace GoodEnoughRepairs.Tests
             yield return WaitFrames(3);
         }
 
+        /// <summary>
+        /// Drags the part on a ship slot to another ship's slot. Sets LastDragPickedUp
+        /// and LastDragFollowedMouse. Fails when the source slot is empty.
+        /// </summary>
+        public IEnumerator DragShipPartToShip(int bay, int slot, int toBay, int toSlot)
+        {
+            PartView part = ShipPartView(bay, slot);
+            Assert.IsNotNull(part, "Bay " + bay + " shows no part in slot " + slot + ".");
+            yield return DragPart(part, ShipPartScreen(bay, slot), ShipPartScreen(toBay, toSlot));
+        }
+
+        /// <summary>
+        /// Drags the part on a ship slot into an inventory slot. Sets LastDragPickedUp
+        /// and LastDragFollowedMouse. Fails when the source slot is empty.
+        /// </summary>
+        public IEnumerator DragShipPartToInventory(int bay, int slot, int inventorySlot)
+        {
+            PartView part = ShipPartView(bay, slot);
+            Assert.IsNotNull(part, "Bay " + bay + " shows no part in slot " + slot + ".");
+            yield return DragPart(part, ShipPartScreen(bay, slot), InventorySlotScreen(inventorySlot));
+        }
+
         // ---- internals
+
+        private IEnumerator DragPart(PartView part, Vector2 from, Vector2 to)
+        {
+            Vector3 startWorld = part.transform.position;
+            LastDragPickedUp = false;
+            LastDragFollowedMouse = false;
+            yield return Drag(from, to, 8, delegate
+            {
+                // A dragged part lets go of its slot, so it is held here, not looked up.
+                LastDragPickedUp = part.IsDragging;
+                LastDragFollowedMouse = (part.transform.position - startWorld).sqrMagnitude > 0.01f;
+            });
+        }
 
         private StationView Station
         {
@@ -249,21 +511,77 @@ namespace GoodEnoughRepairs.Tests
             }
         }
 
+        private static void CheckBay(int bay)
+        {
+            Assert.IsTrue(bay >= 0 && bay < GameRules.DockingBays,
+                "Bay " + bay + " is out of range (0-" + (GameRules.DockingBays - 1) + ").");
+        }
+
+        private static void CheckSlot(int slot)
+        {
+            Assert.IsTrue(slot >= 0 && slot < GameRules.PartSlotsPerShip,
+                "Ship slot " + slot + " is out of range (0-" + (GameRules.PartSlotsPerShip - 1) + ").");
+        }
+
+        private static void CheckInventorySlot(int slot)
+        {
+            Assert.IsTrue(slot >= 0 && slot < GameRules.InventorySlots,
+                "Inventory slot " + slot + " is out of range (0-" + (GameRules.InventorySlots - 1) + ").");
+        }
+
         private ShipView ShipViewOf(int bay)
         {
+            CheckBay(bay);
             switch (bay)
             {
                 case 0: return Station.bay1View;
                 case 1: return Station.bay2View;
-                case 2: return Station.bay3View;
-                default: return null;
+                default: return Station.bay3View;
             }
+        }
+
+        private ShipView RequireShipView(int bay)
+        {
+            ShipView v = ShipViewOf(bay);
+            Assert.IsNotNull(v, "Bay " + bay + " has no ship view.");
+            return v;
+        }
+
+        private PartView ShipPartView(int bay, int slot)
+        {
+            CheckSlot(slot);
+            ShipView v = ShipViewOf(bay);
+            return v == null ? null : v.PartViewAt(slot);
+        }
+
+        private PartView InventoryPartView(int slot)
+        {
+            CheckInventorySlot(slot);
+            return Station.inventoryView == null ? null : Station.inventoryView.PartViewAt(slot);
         }
 
         private Vector2 ScreenOfUi(Selectable s)
         {
             RectTransform rt = (RectTransform)s.transform;
             return ScreenOfWorld(rt.TransformPoint(rt.rect.center));
+        }
+
+        private static string TextOf(TextKeyView view)
+        {
+            if (view == null || view.textMesh == null) return null;
+            return view.textMesh.text;
+        }
+
+        private static bool TryParseNumber(string text, out int value)
+        {
+            value = 0;
+            if (string.IsNullOrEmpty(text)) return false;
+            Match m = Regex.Match(text, @"-?\d+(?:[ ,.]\d{3})*");
+            if (!m.Success) return false;
+            string digits = Regex.Replace(m.Value, @"[^\d]", "");
+            if (!int.TryParse(digits, out value)) return false;
+            if (m.Value.StartsWith("-")) value = -value;
+            return true;
         }
     }
 }
