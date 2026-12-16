@@ -11,8 +11,10 @@ namespace GoodEnoughRepairs.Tests
     /// <summary>
     /// Tests of Save layout to specs for a spec that holds a prefab instance. Test prefabs
     /// are made in a test folder under Assets and the specs in a temp folder; both are
-    /// removed afterwards. The hand move is made on the prefab asset (the saver reads the
-    /// prefab asset when the open scenes hold no single instance of it).
+    /// removed afterwards. Most tests make the hand move on the prefab asset (the saver
+    /// reads the prefab asset when the open scenes hold no single instance of it). One
+    /// test places the prefab in the open scene and moves the instance there, as the
+    /// designer does in Main.unity; the placed object is destroyed afterwards.
     /// </summary>
     public sealed class PrefabInstanceSaveTests
     {
@@ -21,6 +23,7 @@ namespace GoodEnoughRepairs.Tests
         private const string OuterPath = Folder + "/Outer.prefab";
 
         private string specDir;
+        private GameObject placed;
 
         [SetUp]
         public void SetUp()
@@ -33,6 +36,8 @@ namespace GoodEnoughRepairs.Tests
         [TearDown]
         public void TearDown()
         {
+            if (placed != null) UnityEngine.Object.DestroyImmediate(placed);
+            placed = null;
             CleanFolder();
             if (specDir != null && Directory.Exists(specDir)) Directory.Delete(specDir, true);
         }
@@ -123,6 +128,43 @@ namespace GoodEnoughRepairs.Tests
             Assert.AreEqual(1, spec.objects.Length, "no inner object is copied into the outer spec");
             Assert.AreEqual("Holder", spec.objects[0].name);
             Assert.AreEqual(3f, spec.objects[0].posX, 0.001f);
+            StringAssert.DoesNotContain("Child", outerText);
+            Assert.AreEqual(innerBefore, File.ReadAllText(inner), "the inner spec is not touched");
+        }
+
+        [Test]
+        public void InstanceMovedInAnOpenScene_IsWrittenToTheSpec()
+        {
+            string inner = WriteSpec("inner.spec.json", InnerJson());
+            string outer = WriteSpec("outer.spec.json", OuterJson());
+            PrefabSpecBuilder.BuildSpecAt(inner);
+            PrefabSpecBuilder.BuildSpecAt(outer);
+            string innerBefore = File.ReadAllText(inner);
+
+            // Placed in the scene that is open (no new scene), removed again in TearDown.
+            GameObject outerAsset = AssetDatabase.LoadAssetAtPath<GameObject>(OuterPath);
+            Assert.IsNotNull(outerAsset);
+            placed = (GameObject)PrefabUtility.InstantiatePrefab(outerAsset);
+            Assert.IsNotNull(placed, "the prefab could not be placed in the open scene");
+
+            Transform inst = placed.transform.Find("Inst");
+            Assert.IsNotNull(inst, "the placed instance has no Inst child");
+            inst.localPosition = new Vector3(5f, -2f, 0f);
+            inst.localScale = new Vector3(4f, 4f, 1f);
+
+            List<string> changes = SpecLayoutSaver.SaveLayout(specDir);
+
+            string outerText = File.ReadAllText(outer);
+            string report = "changes: [" + string.Join(" | ", changes) + "] outer spec: " + outerText;
+            Assert.IsNotEmpty(changes, report);
+            PrefabSpec spec = JsonUtility.FromJson<PrefabSpec>(outerText);
+            Assert.AreEqual(1, spec.instances.Length, report);
+            Assert.AreEqual(5f, spec.instances[0].posX, 0.001f, report);
+            Assert.AreEqual(-2f, spec.instances[0].posY, 0.001f, report);
+            Assert.AreEqual(4f, spec.instances[0].scaleX, 0.001f, report);
+            Assert.AreEqual(4f, spec.instances[0].scaleY, 0.001f, report);
+            Assert.AreEqual(1, spec.objects.Length, "no inner object is copied into the outer spec");
+            Assert.AreEqual(1f, spec.objects[0].posX, 0.001f, "the outer Holder is not mixed up with the inner one");
             StringAssert.DoesNotContain("Child", outerText);
             Assert.AreEqual(innerBefore, File.ReadAllText(inner), "the inner spec is not touched");
         }
