@@ -291,11 +291,12 @@
  *   rectangle. A prefab with no ISampleView gets the anchor's position and scale.
  *   - The anchor root instance is the instance of the project's anchor root prefab
  *     (IBuilderProject.AnchorRootPrefab) in the scene, found by its source prefab
- *     wherever it sits. If the scene has none, the builder adds one as a child of
- *     the station component's object. With more than one, the first is used and a
- *     warning is logged. The builder never removes, moves or overrides that
- *     instance, and never edits the prefab. A project with no anchor root prefab
- *     cannot use anchors.
+ *     wherever it sits, except inside another prefab instance (only an outermost
+ *     instance root counts, see FindPrefabInstance). If the scene has none, the
+ *     builder adds one as a child of the station component's object. With more
+ *     than one, the first is used and a warning is logged. The builder never
+ *     removes, moves or overrides that instance, and never edits the prefab. A
+ *     project with no anchor root prefab cannot use anchors.
  *   - Anchors are looked up before anything is changed (read only). A missing
  *     anchor, or a scene with no station component and no anchor root instance, stops
  *     the build with an error that names the spec, the bay and the anchor, and
@@ -859,9 +860,11 @@ namespace GoodEnoughRepairs.EditorTools
 
         /// <summary>
         /// Finds the instance of a prefab in the open scene by its source prefab,
-        /// wherever it sits in the hierarchy (hidden objects too). With more than
-        /// one, the first by instance id is returned and count says how many there
-        /// are. Returns null when there is none. Reads only.
+        /// wherever it sits in the hierarchy (hidden objects too), but only an
+        /// outermost prefab instance root counts: an instance nested inside another
+        /// prefab instance is not matched. With more than one, the first by instance
+        /// id is returned and count says how many there are. Returns null when there
+        /// is none. Reads only.
         /// </summary>
         public static GameObject FindPrefabInstance(string prefabPath, out int count)
         {
@@ -873,7 +876,7 @@ namespace GoodEnoughRepairs.EditorTools
             {
                 GameObject g = all[i];
                 if (g == null) continue;
-                if (!PrefabUtility.IsAnyPrefabInstanceRoot(g)) continue;
+                if (!PrefabUtility.IsOutermostPrefabInstanceRoot(g)) continue;
                 if (PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(g) != prefabPath) continue;
                 count++;
                 if (first == null) first = g;

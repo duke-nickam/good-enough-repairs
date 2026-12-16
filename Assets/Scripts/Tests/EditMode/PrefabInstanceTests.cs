@@ -10,7 +10,8 @@ namespace GoodEnoughRepairs.Tests
     /// <summary>
     /// Tests of prefab instances in specs (instances[]). Test prefabs are made in
     /// a test folder under Assets and the spec files in a temp folder; both are
-    /// deleted afterwards.
+    /// deleted afterwards. Tests that place prefabs in the open scene destroy the
+    /// placed objects in TearDown.
     /// </summary>
     public sealed class PrefabInstanceTests
     {
@@ -19,6 +20,8 @@ namespace GoodEnoughRepairs.Tests
         private const string OuterPath = Folder + "/Outer.prefab";
 
         private string specDir;
+        private GameObject placedOuter;
+        private GameObject placedInner;
 
         [SetUp]
         public void SetUp()
@@ -31,6 +34,10 @@ namespace GoodEnoughRepairs.Tests
         [TearDown]
         public void TearDown()
         {
+            if (placedOuter != null) UnityEngine.Object.DestroyImmediate(placedOuter);
+            if (placedInner != null) UnityEngine.Object.DestroyImmediate(placedInner);
+            placedOuter = null;
+            placedInner = null;
             CleanFolder();
             if (specDir != null && Directory.Exists(specDir)) Directory.Delete(specDir, true);
         }
@@ -197,6 +204,58 @@ namespace GoodEnoughRepairs.Tests
             Assert.AreEqual("Inst", spec.instances[0].name);
             Assert.AreEqual(InnerPath, spec.instances[0].prefab);
             Assert.AreEqual(3f, spec.instances[0].scaleX, 0.0001f);
+        }
+
+        [Test]
+        public void FindPrefabInstance_SkipsANestedInstance_AndFindsTheOutermostOne()
+        {
+            string inner = WriteSpec("inner.spec.json", InnerSpec(false));
+            string outer = WriteSpec("outer.spec.json", OuterSpec());
+            PrefabSpecBuilder.BuildSpecAt(inner);
+            PrefabSpecBuilder.BuildSpecAt(outer);
+
+            // Outer (with Inner nested in it) is placed in the open scene.
+            GameObject outerAsset = Load(OuterPath);
+            placedOuter = (GameObject)PrefabUtility.InstantiatePrefab(outerAsset);
+            Assert.IsNotNull(placedOuter, "the prefab could not be placed in the open scene");
+
+            // The nested Inner instance is a prefab instance root, but not an outermost one.
+            Transform nested = placedOuter.transform.Find("Inst");
+            Assert.IsNotNull(nested, "the placed Outer has no Inst child");
+            Assert.IsTrue(PrefabUtility.IsAnyPrefabInstanceRoot(nested.gameObject), "the nested one is an instance root");
+            Assert.IsFalse(PrefabUtility.IsOutermostPrefabInstanceRoot(nested.gameObject), "but not an outermost one");
+
+            int innerCount;
+            GameObject foundInner = PrefabSpecBuilder.FindPrefabInstance(InnerPath, out innerCount);
+            Assert.IsNull(foundInner, "a nested instance is not matched");
+            Assert.AreEqual(0, innerCount);
+
+            int outerCount;
+            GameObject foundOuter = PrefabSpecBuilder.FindPrefabInstance(OuterPath, out outerCount);
+            Assert.AreSame(placedOuter, foundOuter, "the outermost instance is matched");
+            Assert.AreEqual(1, outerCount);
+        }
+
+        [Test]
+        public void FindPrefabInstance_FindsAnInstanceOfTheSamePrefabPlacedOnItsOwn()
+        {
+            string inner = WriteSpec("inner.spec.json", InnerSpec(false));
+            string outer = WriteSpec("outer.spec.json", OuterSpec());
+            PrefabSpecBuilder.BuildSpecAt(inner);
+            PrefabSpecBuilder.BuildSpecAt(outer);
+
+            GameObject outerAsset = Load(OuterPath);
+            placedOuter = (GameObject)PrefabUtility.InstantiatePrefab(outerAsset);
+            GameObject innerAsset = Load(InnerPath);
+            placedInner = (GameObject)PrefabUtility.InstantiatePrefab(innerAsset);
+            Assert.IsNotNull(placedOuter);
+            Assert.IsNotNull(placedInner);
+
+            // Only the standalone Inner counts: the one nested in Outer is skipped.
+            int count;
+            GameObject found = PrefabSpecBuilder.FindPrefabInstance(InnerPath, out count);
+            Assert.AreSame(placedInner, found);
+            Assert.AreEqual(1, count);
         }
     }
 }
