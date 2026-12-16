@@ -9,20 +9,26 @@
  *   Tools > Good Enough Repairs > Save layout to specs
  *   Tools > Good Enough Repairs > Build prefabs from specs (runs PrefabSpecBuilder.BuildAll)
  *
+ * FROM CODE (tests)
+ *   SaveLayout()              the specs in Assets/Prefabs/UX (what the menu uses)
+ *   SaveLayout(specFolder)    the specs in any folder (top level only)
+ *
  * WHAT IT WRITES (only values that differ; the file's own formatting is kept)
- *   Each spec object, found by name under the prefab's instance in the open scene
- *   (hidden objects included), or under the prefab asset when the scene has no
- *   single instance of it:
+ *   Each spec object and each spec instance ("instances"), found by name under the
+ *   prefab's instance in the open scene (hidden objects included), or under the
+ *   prefab asset when the scene has no single instance of it:
  *     posX, posY        local position
  *     scaleX, scaleY    local scale
- *     textSize          from the TextMesh character size (the builder's rule reversed)
+ *     textSize          from the TextMesh character size (objects only; the builder's rule reversed)
  *   The spec's "scene" block, for a prefab placed once by world values:
  *     worldX, worldY    the instance's position
  *     worldScale        the instance's scale
  * WHAT IT SKIPS
  *   The root object; posZ and scaleZ; specs placed by screen rectangles ("bays":
- *   the ships), because StationView moves the ships at runtime; object names that
- *   appear twice under one prefab.
+ *   the ships), because StationView moves the ships at runtime; names that
+ *   appear twice among the objects (or among the instances) of one prefab.
+ *   Everything inside a prefab instance: those objects belong to the inner
+ *   prefab's own spec and are never written into the outer spec.
  * Every change is listed in the Console, one line per value.
  */
 
@@ -67,8 +73,17 @@ namespace GoodEnoughRepairs.EditorTools
         /// <summary>Writes the layout of the open scene into the specs. Returns one line per changed value.</summary>
         public static List<string> SaveLayout()
         {
+            return SaveLayout(SpecFolder);
+        }
+
+        /// <summary>
+        /// Writes the layout of the open scenes into the *.spec.json files directly in the given folder.
+        /// Returns one line per changed value.
+        /// </summary>
+        public static List<string> SaveLayout(string specFolder)
+        {
             var changes = new List<string>();
-            string[] files = Directory.GetFiles(SpecFolder, "*.spec.json", SearchOption.TopDirectoryOnly);
+            string[] files = Directory.GetFiles(specFolder, "*.spec.json", SearchOption.TopDirectoryOnly);
             Array.Sort(files, StringComparer.Ordinal);
             foreach (string raw in files)
             {
@@ -92,42 +107,14 @@ namespace GoodEnoughRepairs.EditorTools
             List<GameObject> instances = InstancesOf(prefabPath);
             GameObject source = instances.Count == 1 ? instances[0] : prefab;
 
-            // Spec objects: each { "name": ... } in the "objects" array.
-            int objectsAt = text.IndexOf("\"objects\"", StringComparison.Ordinal);
-            int objectsEnd = objectsAt < 0 ? -1 : ArrayEnd(text, text.IndexOf('[', objectsAt));
-            if (objectsAt >= 0 && objectsEnd > objectsAt)
-            {
-                Dictionary<string, Transform> byName = ChildrenByName(source.transform, out HashSet<string> twice);
-                var names = new List<string>();
-                foreach (Match m in Regex.Matches(text.Substring(objectsAt, objectsEnd - objectsAt),
-                             "\"name\"\\s*:\\s*\"([^\"]+)\""))
-                {
-                    names.Add(m.Groups[1].Value);
-                }
-                foreach (string name in names)
-                {
-                    if (twice.Contains(name) || !byName.TryGetValue(name, out Transform t)) continue;
-                    // Found again each time: an earlier edit moves the text after it.
-                    Match at = new Regex("\"name\"\\s*:\\s*\"" + Regex.Escape(name) + "\"").Match(text, objectsAt);
-                    if (!at.Success) continue;
-                    int open = text.LastIndexOf('{', at.Index);
-                    int close = ObjectEnd(text, open);
-                    if (open < 0 || close < 0) continue;
-                    string obj = text.Substring(open, close - open + 1);
-                    string before = obj;
-                    obj = SetNumber(obj, "posX", t.localPosition.x, 0f, file + " " + name, changes);
-                    obj = SetNumber(obj, "posY", t.localPosition.y, 0f, file + " " + name, changes);
-                    obj = SetNumber(obj, "scaleX", t.localScale.x, 1f, file + " " + name, changes);
-                    obj = SetNumber(obj, "scaleY", t.localScale.y, 1f, file + " " + name, changes);
-                    TextMesh tm = t.GetComponent<TextMesh>();
-                    if (tm != null)
-                    {
-                        obj = SetNumber(obj, "textSize", tm.characterSize * TextSizeDivisor, DefaultTextSize,
-                            file + " " + name, changes);
-                    }
-                    if (obj != before) text = text.Substring(0, open) + obj + text.Substring(close + 1);
-                }
-            }
+            var objects = new Dictionary<string, Transform>();
+            var objectsTwice = new HashSet<string>();
+            var inner = new Dictionary<string, Transform>();
+            var innerTwice = new HashSet<string>();
+            Collect(source.transform, objects, objectsTwice, inner, innerTwice);
+
+            text = SaveEntries(text, "objects", objects, objectsTwice, true, file, changes);
+            text = SaveEntries(text, "instances", inner, innerTwice, false, file, changes);
 
             // Scene placement by world values (not the ships' screen rectangles).
             int sceneAt = text.IndexOf("\"scene\"", StringComparison.Ordinal);
@@ -145,6 +132,54 @@ namespace GoodEnoughRepairs.EditorTools
                     b = SetNumber(b, "worldScale", t.localScale.x, 1f, label, changes);
                     if (b != block) text = text.Substring(0, open) + b + text.Substring(close + 1);
                 }
+            }
+            return text;
+        }
+
+        // Saves layout values of each entry of one array ("objects" or "instances") of the spec text.
+        private static string SaveEntries(string text, string arrayKey, Dictionary<string, Transform> byName,
+            HashSet<string> twice, bool readText, string file, List<string> changes)
+        {
+            string key = "\"" + arrayKey + "\"";
+            int arrayAt = text.IndexOf(key, StringComparison.Ordinal);
+            int arrayEnd = arrayAt < 0 ? -1 : ArrayEnd(text, text.IndexOf('[', arrayAt));
+            if (arrayAt < 0 || arrayEnd <= arrayAt) return text;
+
+            var names = new List<string>();
+            foreach (Match m in Regex.Matches(text.Substring(arrayAt, arrayEnd - arrayAt),
+                         "\"name\"\\s*:\\s*\"([^\"]+)\""))
+            {
+                names.Add(m.Groups[1].Value);
+            }
+            foreach (string name in names)
+            {
+                if (twice.Contains(name) || !byName.TryGetValue(name, out Transform t)) continue;
+                // Found again each time: an earlier edit moves the text after it.
+                arrayAt = text.IndexOf(key, StringComparison.Ordinal);
+                arrayEnd = ArrayEnd(text, text.IndexOf('[', arrayAt));
+                if (arrayEnd <= arrayAt) continue;
+                Match at = new Regex("\"name\"\\s*:\\s*\"" + Regex.Escape(name) + "\"")
+                    .Match(text, arrayAt, arrayEnd - arrayAt);
+                if (!at.Success) continue;
+                int open = text.LastIndexOf('{', at.Index);
+                int close = ObjectEnd(text, open);
+                if (open < 0 || close < 0) continue;
+                string obj = text.Substring(open, close - open + 1);
+                string before = obj;
+                obj = SetNumber(obj, "posX", t.localPosition.x, 0f, file + " " + name, changes);
+                obj = SetNumber(obj, "posY", t.localPosition.y, 0f, file + " " + name, changes);
+                obj = SetNumber(obj, "scaleX", t.localScale.x, 1f, file + " " + name, changes);
+                obj = SetNumber(obj, "scaleY", t.localScale.y, 1f, file + " " + name, changes);
+                if (readText)
+                {
+                    TextMesh tm = t.GetComponent<TextMesh>();
+                    if (tm != null)
+                    {
+                        obj = SetNumber(obj, "textSize", tm.characterSize * TextSizeDivisor, DefaultTextSize,
+                            file + " " + name, changes);
+                    }
+                }
+                if (obj != before) text = text.Substring(0, open) + obj + text.Substring(close + 1);
             }
             return text;
         }
@@ -173,18 +208,25 @@ namespace GoodEnoughRepairs.EditorTools
             return found;
         }
 
-        // Every object under the root (hidden ones too) by name; names seen twice are listed apart.
-        private static Dictionary<string, Transform> ChildrenByName(Transform root, out HashSet<string> twice)
+        // Every object under the root (hidden ones too) by name, and every prefab instance placed in it
+        // by name. The inside of an instance is not walked: it belongs to the inner prefab's spec.
+        // Names seen twice (among objects, or among instances) are listed apart.
+        private static void Collect(Transform root, Dictionary<string, Transform> objects,
+            HashSet<string> objectsTwice, Dictionary<string, Transform> instances, HashSet<string> instancesTwice)
         {
-            var byName = new Dictionary<string, Transform>();
-            twice = new HashSet<string>();
-            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+            for (int i = 0; i < root.childCount; i++)
             {
-                if (t == root) continue;
-                if (byName.ContainsKey(t.name)) twice.Add(t.name);
-                else byName[t.name] = t;
+                Transform c = root.GetChild(i);
+                if (PrefabUtility.IsAnyPrefabInstanceRoot(c.gameObject))
+                {
+                    if (instances.ContainsKey(c.name)) instancesTwice.Add(c.name);
+                    else instances[c.name] = c;
+                    continue;
+                }
+                if (objects.ContainsKey(c.name)) objectsTwice.Add(c.name);
+                else objects[c.name] = c;
+                Collect(c, objects, objectsTwice, instances, instancesTwice);
             }
-            return byName;
         }
 
         // Sets "key": value in one JSON object's text. A missing key is added only when the value is not its default.
