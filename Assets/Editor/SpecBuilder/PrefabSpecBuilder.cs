@@ -29,13 +29,15 @@
  *
  * BUILD ORDER (BuildAll)
  *   Specs are taken in path order. Before a spec is built, the specs that make
- *   the prefab files its links point at (targetPrefab) are built first. Each
- *   spec is built once. A spec with no such link keeps its path position. The
- *   order is found by OrderSpecFiles: a depth-first walk over the specs in path
- *   order, where every spec first walks the makers of the prefabs it links to.
- *   A link loop between specs stops the build and the message lists the loop.
- *   Two specs that make the same prefab stop the build too. A link to a prefab
- *   that no spec makes is allowed when the file exists, and stops the build
+ *   the prefab files it depends on are built first: the prefabs its links point
+ *   at (targetPrefab) and the prefabs it places as instances (instances[].prefab).
+ *   Each spec is built once. A spec with no such dependency keeps its path
+ *   position. The order is found by OrderSpecFiles: a depth-first walk over the
+ *   specs in path order, where every spec first walks the makers of the prefabs
+ *   it depends on.
+ *   A loop between specs stops the build and the message lists the loop.
+ *   Two specs that make the same prefab stop the build too. A dependency on a
+ *   prefab that no spec makes is allowed when the file exists, and stops the build
  *   when the file is missing.
  *
  * Game data is loaded by the project (IBuilderProject.BeginSamples), only for
@@ -78,7 +80,7 @@
  *     Objects that stay keep their identity.
  *   - An object new in the spec is added alone. An object the spec does not list
  *     is removed alone. A rename or a move counts as remove and add. Child order
- *     follows the spec order.
+ *     follows the spec order: first the objects, then the instances.
  *   - Links are set when they differ. A link dropped from the spec is not cleared
  *     unless its target object is removed.
  *   - In the scene, the instance with the right name that is an instance of the
@@ -153,8 +155,32 @@
  *                      (TextMesh and TextMeshPro)
  *       textColor      color of the text (same rules as "color")
  *       textAlign      "left", "center" or "right". Empty means "center".
+ *   instances[]   other prefabs placed as children. Each one is a real prefab
+ *                 instance (PrefabUtility), not a copy, so a change to the inner
+ *                 prefab shows in this one. Optional:
+ *       name           name of the instance object (required). It shares one
+ *                      namespace with the object names: unique in this spec, no "/".
+ *       parent         name of the parent object; empty means the root. An
+ *                      instance cannot be a parent.
+ *       prefab         (required) path of the inner prefab under Assets/, ending
+ *                      in ".prefab". The file must exist when this spec is built;
+ *                      BuildAll builds the spec that makes it first (see BUILD
+ *                      ORDER). A prefab cannot contain an instance of itself.
+ *       hidden         true saves the instance inactive. Default false.
+ *       posX, posY, posZ        local position
+ *       scaleX, scaleY, scaleZ  local scale; 0 or left out means 1
+ *                      The inner prefab is placed as it is: nothing inside it is
+ *                      changed by the instance entry. The children that come from
+ *                      the inner prefab are not listed in this spec and are never
+ *                      removed by it.
  *   links[]       sets a reference field on a component to another object, or
- *                 to a prefab file:
+ *                 to a prefab file. "owner" and "target" name an object of this
+ *                 spec, or an object inside an instance as "<instance name>/<name
+ *                 path inside the inner prefab>", for example "Inner/Child".
+ *                 The part before the first "/" may be any object or instance of
+ *                 this spec, so "Parent/Child" also finds the child of an
+ *                 ordinary object of this spec. A name that is itself in the
+ *                 spec is matched first:
  *       owner          name of the object that holds the component
  *       component      type name of the component ("Transform" is the transform)
  *       field          the serialized field name
@@ -265,11 +291,12 @@
  *   rectangle. A prefab with no ISampleView gets the anchor's position and scale.
  *   - The anchor root instance is the instance of the project's anchor root prefab
  *     (IBuilderProject.AnchorRootPrefab) in the scene, found by its source prefab
- *     wherever it sits. If the scene has none, the builder adds one as a child of
- *     the station component's object. With more than one, the first is used and a
- *     warning is logged. The builder never removes, moves or overrides that
- *     instance, and never edits the prefab. A project with no anchor root prefab
- *     cannot use anchors.
+ *     wherever it sits, except inside another prefab instance (only an outermost
+ *     instance root counts, see FindPrefabInstance). If the scene has none, the
+ *     builder adds one as a child of the station component's object. With more
+ *     than one, the first is used and a warning is logged. The builder never
+ *     removes, moves or overrides that instance, and never edits the prefab. A
+ *     project with no anchor root prefab cannot use anchors.
  *   - Anchors are looked up before anything is changed (read only). A missing
  *     anchor, or a scene with no station component and no anchor root instance, stops
  *     the build with an error that names the spec, the bay and the anchor, and
@@ -323,6 +350,22 @@ namespace GoodEnoughRepairs.EditorTools
         public float textSize;
         public string textColor;
         public string textAlign;
+    }
+
+    /// <summary>Another prefab placed as a child of the prefab a spec makes.</summary>
+    [Serializable]
+    public class SpecInstance
+    {
+        public string name;
+        public string parent;
+        public string prefab;
+        public bool hidden;
+        public float posX;
+        public float posY;
+        public float posZ;
+        public float scaleX;
+        public float scaleY;
+        public float scaleZ;
     }
 
     [Serializable]
@@ -388,6 +431,7 @@ namespace GoodEnoughRepairs.EditorTools
         public SpecSprite[] sprites;
         public SpecObject root;
         public SpecObject[] objects;
+        public SpecInstance[] instances;
         public SpecLink[] links;
         public SpecScene scene;
     }
@@ -463,7 +507,7 @@ namespace GoodEnoughRepairs.EditorTools
         }
 
         /// <summary>
-        /// Builds every *.spec.json under Assets/. A spec whose links point at a
+        /// Builds every *.spec.json under Assets/. A spec that links to or places a
         /// prefab made by another spec is built after that spec (see BUILD ORDER in
         /// the header comment). Other specs keep path order.
         /// </summary>
@@ -488,13 +532,14 @@ namespace GoodEnoughRepairs.EditorTools
         /// <summary>
         /// Gives the order to build the given spec files in. The files are first
         /// sorted by path (ordinal). Then each spec in turn is visited: the specs
-        /// that make the prefabs its links point at (targetPrefab) are visited
-        /// first, then the spec itself, and each spec is added once. A spec with no
-        /// link to another spec's prefab keeps its path position. Throws
-        /// InvalidOperationException on a link loop (the message lists it, for
-        /// example "a.spec.json -> b.spec.json -> a.spec.json") and when two specs
-        /// make the same prefab. A link to a prefab no spec makes is not checked
-        /// here: the build stops on it when the file is missing. Reads files only.
+        /// that make the prefabs it depends on (link targetPrefab and instance
+        /// prefab) are visited first, then the spec itself, and each spec is added
+        /// once. A spec with no dependency on another spec's prefab keeps its path
+        /// position. Throws InvalidOperationException on a loop (the message lists
+        /// it, for example "a.spec.json -> b.spec.json -> a.spec.json") and when
+        /// two specs make the same prefab. A dependency on a prefab no spec makes is
+        /// not checked here: the build stops on it when the file is missing. Reads
+        /// files only.
         /// </summary>
         public static string[] OrderSpecFiles(string[] files)
         {
@@ -540,6 +585,32 @@ namespace GoodEnoughRepairs.EditorTools
             return result;
         }
 
+        // The prefab files a spec needs before it can be built: link targets and instances.
+        private static List<string> DependencyPrefabs(PrefabSpec spec)
+        {
+            List<string> result = new List<string>();
+            if (spec == null) return result;
+            if (spec.links != null)
+            {
+                for (int k = 0; k < spec.links.Length; k++)
+                {
+                    SpecLink link = spec.links[k];
+                    if (link == null || string.IsNullOrEmpty(link.targetPrefab)) continue;
+                    result.Add(NormalizeAssetPath(link.targetPrefab));
+                }
+            }
+            if (spec.instances != null)
+            {
+                for (int k = 0; k < spec.instances.Length; k++)
+                {
+                    SpecInstance inst = spec.instances[k];
+                    if (inst == null || string.IsNullOrEmpty(inst.prefab)) continue;
+                    result.Add(NormalizeAssetPath(inst.prefab));
+                }
+            }
+            return result;
+        }
+
         // state: 0 not seen, 1 being visited, 2 done.
         private static void VisitSpec(int i, string[] files, PrefabSpec[] specs, Dictionary<string, int> makers,
             int[] state, List<int> stack, List<int> order)
@@ -548,21 +619,16 @@ namespace GoodEnoughRepairs.EditorTools
             state[i] = 1;
             stack.Add(i);
 
-            PrefabSpec spec = specs[i];
-            if (spec != null && spec.links != null)
+            List<string> needs = DependencyPrefabs(specs[i]);
+            for (int k = 0; k < needs.Count; k++)
             {
-                for (int k = 0; k < spec.links.Length; k++)
+                int maker;
+                if (!makers.TryGetValue(needs[k], out maker)) continue;
+                if (state[maker] == 1)
                 {
-                    SpecLink link = spec.links[k];
-                    if (link == null || string.IsNullOrEmpty(link.targetPrefab)) continue;
-                    int maker;
-                    if (!makers.TryGetValue(NormalizeAssetPath(link.targetPrefab), out maker)) continue;
-                    if (state[maker] == 1)
-                    {
-                        throw Fail(files[i], "specs link to each other in a loop: " + LoopText(stack, maker, files));
-                    }
-                    VisitSpec(maker, files, specs, makers, state, stack, order);
+                    throw Fail(files[i], "specs depend on each other in a loop: " + LoopText(stack, maker, files));
                 }
+                VisitSpec(maker, files, specs, makers, state, stack, order);
             }
 
             stack.RemoveAt(stack.Count - 1);
@@ -794,9 +860,11 @@ namespace GoodEnoughRepairs.EditorTools
 
         /// <summary>
         /// Finds the instance of a prefab in the open scene by its source prefab,
-        /// wherever it sits in the hierarchy (hidden objects too). With more than
-        /// one, the first by instance id is returned and count says how many there
-        /// are. Returns null when there is none. Reads only.
+        /// wherever it sits in the hierarchy (hidden objects too), but only an
+        /// outermost prefab instance root counts: an instance nested inside another
+        /// prefab instance is not matched. With more than one, the first by instance
+        /// id is returned and count says how many there are. Returns null when there
+        /// is none. Reads only.
         /// </summary>
         public static GameObject FindPrefabInstance(string prefabPath, out int count)
         {
@@ -808,7 +876,7 @@ namespace GoodEnoughRepairs.EditorTools
             {
                 GameObject g = all[i];
                 if (g == null) continue;
-                if (!PrefabUtility.IsAnyPrefabInstanceRoot(g)) continue;
+                if (!PrefabUtility.IsOutermostPrefabInstanceRoot(g)) continue;
                 if (PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(g) != prefabPath) continue;
                 count++;
                 if (first == null) first = g;
@@ -1009,32 +1077,75 @@ namespace GoodEnoughRepairs.EditorTools
             }
         }
 
-        // Name path of every object in the spec, from the root: the root is "", a
-        // child of the root is "Name", a grandchild is "Parent/Name". Stops the build
-        // on a missing or repeated name, or a parent that is unknown or comes later.
+        // Name path of every object and instance in the spec, from the root: the root
+        // is "", a child of the root is "Name", a grandchild is "Parent/Name". Stops
+        // the build on a missing or repeated name, or a parent that is unknown or
+        // comes later. Instances come after the objects and cannot be parents.
         private static Dictionary<string, string> ObjectPaths(PrefabSpec spec, string specPath)
         {
             Dictionary<string, string> paths = new Dictionary<string, string>();
             paths[spec.root.name] = "";
-            if (spec.objects == null) return paths;
-            for (int i = 0; i < spec.objects.Length; i++)
+            if (spec.objects != null)
             {
-                SpecObject o = spec.objects[i];
-                if (o == null || string.IsNullOrEmpty(o.name)) throw Fail(specPath, "objects[" + i + "].name is missing");
-                if (o.name.IndexOf('/') >= 0) throw Fail(specPath, o.name + ": the name must not contain /");
-                if (paths.ContainsKey(o.name)) throw Fail(specPath, "duplicate object name " + o.name);
-
-                string parentPath = "";
-                if (!string.IsNullOrEmpty(o.parent))
+                for (int i = 0; i < spec.objects.Length; i++)
                 {
-                    if (!paths.TryGetValue(o.parent, out parentPath))
+                    SpecObject o = spec.objects[i];
+                    if (o == null || string.IsNullOrEmpty(o.name)) throw Fail(specPath, "objects[" + i + "].name is missing");
+                    if (o.name.IndexOf('/') >= 0) throw Fail(specPath, o.name + ": the name must not contain /");
+                    if (paths.ContainsKey(o.name)) throw Fail(specPath, "duplicate object name " + o.name);
+
+                    string parentPath = "";
+                    if (!string.IsNullOrEmpty(o.parent))
                     {
-                        throw Fail(specPath, o.name + ": parent " + o.parent + " is unknown or comes later");
+                        if (!paths.TryGetValue(o.parent, out parentPath))
+                        {
+                            throw Fail(specPath, o.name + ": parent " + o.parent + " is unknown or comes later");
+                        }
                     }
+                    paths[o.name] = parentPath.Length == 0 ? o.name : parentPath + "/" + o.name;
                 }
-                paths[o.name] = parentPath.Length == 0 ? o.name : parentPath + "/" + o.name;
+            }
+
+            if (spec.instances != null)
+            {
+                string self = NormalizeAssetPath(spec.prefabPath);
+                for (int i = 0; i < spec.instances.Length; i++)
+                {
+                    SpecInstance n = spec.instances[i];
+                    if (n == null || string.IsNullOrEmpty(n.name)) throw Fail(specPath, "instances[" + i + "].name is missing");
+                    if (n.name.IndexOf('/') >= 0) throw Fail(specPath, n.name + ": the name must not contain /");
+                    if (paths.ContainsKey(n.name)) throw Fail(specPath, "duplicate object name " + n.name);
+                    if (string.IsNullOrEmpty(n.prefab) || !n.prefab.EndsWith(".prefab", StringComparison.Ordinal))
+                    {
+                        throw Fail(specPath, n.name + ": instance prefab must be a path ending with .prefab");
+                    }
+                    if (NormalizeAssetPath(n.prefab) == self)
+                    {
+                        throw Fail(specPath, n.name + ": a prefab cannot contain an instance of itself");
+                    }
+
+                    string parentPath = "";
+                    if (!string.IsNullOrEmpty(n.parent))
+                    {
+                        if (!paths.TryGetValue(n.parent, out parentPath) || IsInstanceName(spec, n.parent))
+                        {
+                            throw Fail(specPath, n.name + ": parent " + n.parent + " is unknown or an instance");
+                        }
+                    }
+                    paths[n.name] = parentPath.Length == 0 ? n.name : parentPath + "/" + n.name;
+                }
             }
             return paths;
+        }
+
+        private static bool IsInstanceName(PrefabSpec spec, string name)
+        {
+            if (spec.instances == null) return false;
+            for (int i = 0; i < spec.instances.Length; i++)
+            {
+                if (spec.instances[i] != null && spec.instances[i].name == name) return true;
+            }
+            return false;
         }
 
         private static string ParentOfPath(string path)
@@ -1239,6 +1350,35 @@ namespace GoodEnoughRepairs.EditorTools
             if (t.localPosition != pos) t.localPosition = pos;
             Vector3 scale = new Vector3(OneIfZero(o.scaleX), OneIfZero(o.scaleY), OneIfZero(o.scaleZ));
             if (t.localScale != scale) t.localScale = scale;
+        }
+
+        // Sets position, scale and active state of a prefab instance, only when they differ.
+        private static void ApplyInstanceState(GameObject go, SpecInstance n)
+        {
+            Transform t = go.transform;
+            Vector3 pos = new Vector3(n.posX, n.posY, n.posZ);
+            if (t.localPosition != pos) t.localPosition = pos;
+            Vector3 scale = new Vector3(OneIfZero(n.scaleX), OneIfZero(n.scaleY), OneIfZero(n.scaleZ));
+            if (t.localScale != scale) t.localScale = scale;
+            bool wantActive = !n.hidden;
+            if (go.activeSelf != wantActive) go.SetActive(wantActive);
+        }
+
+        // Places a real prefab instance (not a copy) of the inner prefab under the parent.
+        private static GameObject MakeInstance(SpecInstance n, Transform parent, string specPath)
+        {
+            string innerPath = NormalizeAssetPath(n.prefab);
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(innerPath);
+            if (prefab == null)
+            {
+                throw Fail(specPath, n.name + ": instance prefab was not found: " + innerPath +
+                    " (the spec that makes it must be built first)");
+            }
+            GameObject go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+            if (go == null) throw Fail(specPath, n.name + ": the prefab could not be placed: " + innerPath);
+            go.name = n.name;
+            ApplyInstanceState(go, n);
+            return go;
         }
 
         // Makes a new object from the spec.
@@ -1615,6 +1755,25 @@ namespace GoodEnoughRepairs.EditorTools
                     }
                 }
 
+                if (spec.instances != null)
+                {
+                    for (int i = 0; i < spec.instances.Length; i++)
+                    {
+                        SpecInstance n = spec.instances[i];
+                        Transform parent = root.transform;
+                        if (!string.IsNullOrEmpty(n.parent))
+                        {
+                            GameObject p;
+                            if (!map.TryGetValue(n.parent, out p))
+                            {
+                                throw Fail(specPath, n.name + ": parent " + n.parent + " is unknown");
+                            }
+                            parent = p.transform;
+                        }
+                        map[n.name] = MakeInstance(n, parent, specPath);
+                    }
+                }
+
                 if (spec.links != null)
                 {
                     for (int i = 0; i < spec.links.Length; i++)
@@ -1765,16 +1924,32 @@ namespace GoodEnoughRepairs.EditorTools
             return "asset:" + AssetDatabase.GetAssetPath(o) + ":" + o.name;
         }
 
+        // Collects the children the spec does not list. A listed instance (right
+        // prefab) is kept whole: its inner children belong to the inner prefab and
+        // are not walked. A child at an instance's path that is not an instance of
+        // the wanted prefab is stale.
         private static void CollectStale(Transform parent, string parentPath, HashSet<string> wanted,
-            HashSet<string> seen, List<GameObject> stale)
+            Dictionary<string, string> wantedInstances, HashSet<string> seen, List<GameObject> stale)
         {
             for (int i = 0; i < parent.childCount; i++)
             {
                 Transform c = parent.GetChild(i);
                 string path = parentPath.Length == 0 ? c.name : parentPath + "/" + c.name;
+
+                string innerPrefab;
+                if (wantedInstances.TryGetValue(path, out innerPrefab))
+                {
+                    GameObject g = c.gameObject;
+                    bool good = PrefabUtility.IsAnyPrefabInstanceRoot(g) &&
+                        PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(g) == innerPrefab &&
+                        seen.Add(path);
+                    if (!good) stale.Add(g);
+                    continue;
+                }
+
                 if (wanted.Contains(path) && seen.Add(path))
                 {
-                    CollectStale(c, path, wanted, seen, stale);
+                    CollectStale(c, path, wanted, wantedInstances, seen, stale);
                 }
                 else
                 {
@@ -1788,14 +1963,24 @@ namespace GoodEnoughRepairs.EditorTools
         {
             Dictionary<string, string> paths = ObjectPaths(spec, specPath);
 
+            Dictionary<string, string> wantedInstances = new Dictionary<string, string>();
+            if (spec.instances != null)
+            {
+                for (int i = 0; i < spec.instances.Length; i++)
+                {
+                    SpecInstance n = spec.instances[i];
+                    wantedInstances[paths[n.name]] = NormalizeAssetPath(n.prefab);
+                }
+            }
+
             // Remove objects the spec does not list (matched by name path).
             HashSet<string> wanted = new HashSet<string>();
             foreach (KeyValuePair<string, string> pair in paths)
             {
-                if (pair.Value.Length > 0) wanted.Add(pair.Value);
+                if (pair.Value.Length > 0 && !wantedInstances.ContainsKey(pair.Value)) wanted.Add(pair.Value);
             }
             List<GameObject> stale = new List<GameObject>();
-            CollectStale(root.transform, "", wanted, new HashSet<string>(), stale);
+            CollectStale(root.transform, "", wanted, wantedInstances, new HashSet<string>(), stale);
             for (int i = 0; i < stale.Count; i++)
             {
                 if (stale[i] != null) UnityEngine.Object.DestroyImmediate(stale[i]);
@@ -1840,6 +2025,36 @@ namespace GoodEnoughRepairs.EditorTools
                 }
             }
 
+            if (spec.instances != null)
+            {
+                for (int i = 0; i < spec.instances.Length; i++)
+                {
+                    SpecInstance n = spec.instances[i];
+                    string path = paths[n.name];
+                    string parentPath = ParentOfPath(path);
+                    Transform parent = parentPath.Length == 0 ? root.transform : root.transform.Find(parentPath);
+                    if (parent == null) throw Fail(specPath, n.name + ": parent object could not be found");
+
+                    Transform existing = root.transform.Find(path);
+                    GameObject go;
+                    if (existing == null)
+                    {
+                        go = MakeInstance(n, parent, specPath);
+                    }
+                    else
+                    {
+                        go = existing.gameObject;
+                        ApplyInstanceState(go, n);
+                    }
+                    map[n.name] = go;
+
+                    int index;
+                    nextIndex.TryGetValue(parentPath, out index);
+                    if (go.transform.GetSiblingIndex() != index) go.transform.SetSiblingIndex(index);
+                    nextIndex[parentPath] = index + 1;
+                }
+            }
+
             if (spec.links != null)
             {
                 for (int i = 0; i < spec.links.Length; i++)
@@ -1849,15 +2064,31 @@ namespace GoodEnoughRepairs.EditorTools
             }
         }
 
+        // Finds an object by a name from a link: a name in the map, or
+        // "<name in the map>/<name path inside it>" (an object inside an instance,
+        // or a child of an ordinary object of the spec).
+        private static GameObject FindInMap(Dictionary<string, GameObject> map, string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            GameObject go;
+            if (map.TryGetValue(name, out go)) return go;
+            int k = name.IndexOf('/');
+            if (k <= 0 || k >= name.Length - 1) return null;
+            if (!map.TryGetValue(name.Substring(0, k), out go)) return null;
+            Transform inner = go.transform.Find(name.Substring(k + 1));
+            return inner == null ? null : inner.gameObject;
+        }
+
         /// <summary>
         /// Sets one link of a spec. The owner is looked up in the map of objects of
-        /// the spec. The value is an object of the spec (target) or a prefab file
+        /// the spec (or inside one of its instances, as "Instance/Path"). The value
+        /// is an object of the spec (target, same rule) or a prefab file
         /// (targetPrefab). The field is set only when it differs. Public for tests.
         /// </summary>
         public static void ApplyLink(SpecLink link, Dictionary<string, GameObject> map, string specPath)
         {
-            GameObject owner;
-            if (string.IsNullOrEmpty(link.owner) || !map.TryGetValue(link.owner, out owner))
+            GameObject owner = FindInMap(map, link.owner);
+            if (owner == null)
             {
                 throw Fail(specPath, "link owner not found: " + link.owner);
             }
@@ -1869,8 +2100,8 @@ namespace GoodEnoughRepairs.EditorTools
             }
             else
             {
-                GameObject target;
-                if (string.IsNullOrEmpty(link.target) || !map.TryGetValue(link.target, out target))
+                GameObject target = FindInMap(map, link.target);
+                if (target == null)
                 {
                     throw Fail(specPath, "link target not found: " + link.target);
                 }
