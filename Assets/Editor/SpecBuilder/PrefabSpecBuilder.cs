@@ -176,7 +176,11 @@
  *   links[]       sets a reference field on a component to another object, or
  *                 to a prefab file. "owner" and "target" name an object of this
  *                 spec, or an object inside an instance as "<instance name>/<name
- *                 path inside the inner prefab>", for example "Inner/Child":
+ *                 path inside the inner prefab>", for example "Inner/Child".
+ *                 The part before the first "/" may be any object or instance of
+ *                 this spec, so "Parent/Child" also finds the child of an
+ *                 ordinary object of this spec. A name that is itself in the
+ *                 spec is matched first:
  *       owner          name of the object that holds the component
  *       component      type name of the component ("Transform" is the transform)
  *       field          the serialized field name
@@ -2058,7 +2062,8 @@ namespace GoodEnoughRepairs.EditorTools
         }
 
         // Finds an object by a name from a link: a name in the map, or
-        // "<name in the map>/<name path inside it>" (an object inside an instance).
+        // "<name in the map>/<name path inside it>" (an object inside an instance,
+        // or a child of an ordinary object of the spec).
         private static GameObject FindInMap(Dictionary<string, GameObject> map, string name)
         {
             if (string.IsNullOrEmpty(name)) return null;

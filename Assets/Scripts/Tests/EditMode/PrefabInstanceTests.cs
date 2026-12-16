@@ -141,12 +141,30 @@ namespace GoodEnoughRepairs.Tests
         }
 
         [Test]
-        public void InstanceOfItself_OrLoop_IsRefused()
+        public void InstanceOfItself_IsRefused()
         {
             string selfJson = "{\"prefabPath\":\"" + OuterPath + "\",\"root\":{\"name\":\"Outer\"}," +
                 "\"instances\":[{\"name\":\"Me\",\"prefab\":\"" + OuterPath + "\"}]}";
             string self = WriteSpec("self.spec.json", selfJson);
             Assert.Throws<InvalidOperationException>(() => PrefabSpecBuilder.BuildSpecAt(self));
+        }
+
+        [Test]
+        public void InstanceLoopBetweenTwoSpecs_IsRefusedWithTheLoopInTheMessage()
+        {
+            string aJson = "{\"prefabPath\":\"" + OuterPath + "\",\"root\":{\"name\":\"Outer\"}," +
+                "\"instances\":[{\"name\":\"ToInner\",\"prefab\":\"" + InnerPath + "\"}]}";
+            string bJson = "{\"prefabPath\":\"" + InnerPath + "\",\"root\":{\"name\":\"Inner\"}," +
+                "\"instances\":[{\"name\":\"ToOuter\",\"prefab\":\"" + OuterPath + "\"}]}";
+            string a = WriteSpec("a.spec.json", aJson);
+            string b = WriteSpec("b.spec.json", bJson);
+
+            InvalidOperationException e = Assert.Throws<InvalidOperationException>(
+                () => PrefabSpecBuilder.OrderSpecFiles(new[] { a, b }));
+
+            StringAssert.Contains("loop", e.Message);
+            StringAssert.Contains(a, e.Message);
+            StringAssert.Contains(b, e.Message);
         }
 
         [Test]
