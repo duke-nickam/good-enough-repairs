@@ -120,7 +120,7 @@
  *
  * SPEC FIELDS
  *   prefabPath    (required) where the prefab is written, ending in ".prefab"
- *   sprites[]     sprite files used by the objects:
+ *   sprites[]     sprite files used by the objects (and by instance changes):
  *       key            name the objects use to point at it (required)
  *       path           PNG path under Assets/ (required). A missing file gets a
  *                      white 4x4 placeholder. The import settings are set either way.
@@ -169,10 +169,46 @@
  *       hidden         true saves the instance inactive. Default false.
  *       posX, posY, posZ        local position
  *       scaleX, scaleY, scaleZ  local scale; 0 or left out means 1
- *                      The inner prefab is placed as it is: nothing inside it is
- *                      changed by the instance entry. The children that come from
- *                      the inner prefab are not listed in this spec and are never
- *                      removed by it.
+ *       changes[]      optional. Changes to objects inside the inner prefab, made
+ *                      as real prefab instance overrides: a value the instance
+ *                      does not change follows the inner prefab, a value it
+ *                      changes stays when the inner prefab changes. Each entry:
+ *           object     name path of the object inside the inner prefab, for
+ *                      example "Child/Label". Empty means the inner root.
+ *           kind       "text", "sprite", "color", "position" or "field"
+ *           component  for "field": type name of the component (required).
+ *                      For "text": optional type name of the text component.
+ *                      Not used by the other kinds.
+ *           field      for "field": the serialized field name (required)
+ *           value      the new value, as text:
+ *                        text      the text itself. Goes to a TextMeshPro text
+ *                                  (or a TextMesh when there is none). It has no
+ *                                  effect on an object whose text a script writes
+ *                                  at runtime (for example a text element that
+ *                                  fills itself from a key): the script wins.
+ *                        sprite    a sprite key from this spec's "sprites"; the
+ *                                  object needs a SpriteRenderer
+ *                        color     same rules as "color"; goes to the object's
+ *                                  SpriteRenderer, else its TextMeshPro, else its
+ *                                  TextMesh
+ *                        position  "x,y,z", the local position (not for the inner
+ *                                  root: use posX, posY, posZ of the instance)
+ *                        field     a number, true or false, text, an enum name,
+ *                                  a color (same rules as "color") or "x,y,z"
+ *                                  for a Vector3 field. A field that points at
+ *                                  another object or asset is not supported.
+ *                      The spec is the only source of truth: every override
+ *                      inside the instance that the spec does not list is
+ *                      reverted on build (the instance's own name, position,
+ *                      scale and active state are kept). Removing an entry
+ *                      reverts that value to the inner prefab's. The same object,
+ *                      kind, component and field twice stops the build. An
+ *                      unknown object, component, field, sprite key, color or
+ *                      number stops the build.
+ *                      Do not use the keys name, posX, posY, scaleX or scaleY
+ *                      inside changes[]: Save layout finds those by text search.
+ *                      The children that come from the inner prefab are not
+ *                      listed in this spec and are never removed by it.
  *   links[]       sets a reference field on a component to another object, or
  *                 to a prefab file. "owner" and "target" name an object of this
  *                 spec, or an object inside an instance as "<instance name>/<name
@@ -352,6 +388,20 @@ namespace GoodEnoughRepairs.EditorTools
         public string textAlign;
     }
 
+    /// <summary>
+    /// One change to an object inside the inner prefab of an instance, made as a
+    /// prefab instance override. The keys avoid name, posX, posY, scaleX and scaleY.
+    /// </summary>
+    [Serializable]
+    public class SpecInstanceChange
+    {
+        public string @object;
+        public string kind;
+        public string component;
+        public string field;
+        public string value;
+    }
+
     /// <summary>Another prefab placed as a child of the prefab a spec makes.</summary>
     [Serializable]
     public class SpecInstance
@@ -366,6 +416,7 @@ namespace GoodEnoughRepairs.EditorTools
         public float scaleX;
         public float scaleY;
         public float scaleZ;
+        public SpecInstanceChange[] changes;
     }
 
     [Serializable]
@@ -472,6 +523,8 @@ namespace GoodEnoughRepairs.EditorTools
         private const string BaySuffix = "_Bay";
         private const float DefaultTextSize = 0.3f;
         private const float NearLimit = 0.0001f;
+
+        private static readonly string[] ChangeKinds = { "text", "sprite", "color", "position", "field" };
 
         private static IBuilderProject Project
         {
@@ -1020,6 +1073,7 @@ namespace GoodEnoughRepairs.EditorTools
             }
             if (spec.root == null || string.IsNullOrEmpty(spec.root.name)) throw Fail(specPath, "root.name is missing");
             ObjectPaths(spec, specPath);
+            ValidateChanges(spec, specPath);
 
             HashSet<string> keys = new HashSet<string>();
             if (spec.sprites != null)
@@ -1041,6 +1095,46 @@ namespace GoodEnoughRepairs.EditorTools
                 if (problem != null) throw Fail(specPath, "scene.sampleDialog " + problem);
                 ValidateBays(spec.scene, specPath);
                 ValidateStation(spec.scene, specPath);
+            }
+        }
+
+        // The shape of every instance change: a known kind, the needed fields, no
+        // repeated change to the same value, no position on the inner root.
+        private static void ValidateChanges(PrefabSpec spec, string specPath)
+        {
+            if (spec.instances == null) return;
+            for (int i = 0; i < spec.instances.Length; i++)
+            {
+                SpecInstance n = spec.instances[i];
+                if (n == null || n.changes == null) continue;
+                HashSet<string> seen = new HashSet<string>();
+                for (int j = 0; j < n.changes.Length; j++)
+                {
+                    SpecInstanceChange c = n.changes[j];
+                    string where = n.name + ".changes[" + j + "]";
+                    if (c == null) throw Fail(specPath, where + " is empty");
+                    if (Array.IndexOf(ChangeKinds, c.kind) < 0)
+                    {
+                        throw Fail(specPath, where + ": kind must be text, sprite, color, position or field");
+                    }
+                    string obj = c.@object ?? "";
+                    if (obj.StartsWith("/", StringComparison.Ordinal) || obj.EndsWith("/", StringComparison.Ordinal))
+                    {
+                        throw Fail(specPath, where + ": object must not start or end with /");
+                    }
+                    if (c.kind == "position" && obj.Length == 0)
+                    {
+                        throw Fail(specPath, where + ": the inner root is moved with posX, posY and posZ of the instance");
+                    }
+                    if (c.kind == "field" && (string.IsNullOrEmpty(c.component) || string.IsNullOrEmpty(c.field)))
+                    {
+                        throw Fail(specPath, where + ": a field change needs component and field");
+                    }
+                    string key = obj + "|" + c.kind;
+                    if (c.kind == "field") key += "|" + c.component + "|" + c.field;
+                    else if (c.kind == "text") key += "|" + (c.component ?? "");
+                    if (!seen.Add(key)) throw Fail(specPath, where + ": the same value is changed twice");
+                }
             }
         }
 
@@ -1364,8 +1458,240 @@ namespace GoodEnoughRepairs.EditorTools
             if (go.activeSelf != wantActive) go.SetActive(wantActive);
         }
 
+        // ---- instance changes (overrides inside an instance)
+
+        // Brings the overrides inside an instance in line with the spec: every
+        // override below the instance root is reverted, then the listed changes are
+        // set again. The instance root's own transform and active state are not touched.
+        private static void ApplyInstanceChanges(GameObject instance, SpecInstance n,
+            Dictionary<string, Sprite> sprites, string specPath)
+        {
+            RevertInnerOverrides(instance);
+            if (n.changes == null) return;
+            for (int i = 0; i < n.changes.Length; i++)
+            {
+                ApplyInstanceChange(instance, n, n.changes[i], sprites, specPath);
+            }
+        }
+
+        // Reverts every overridden value on the components of the instance, except
+        // the instance root's own transform.
+        private static void RevertInnerOverrides(GameObject instance)
+        {
+            Component[] comps = instance.GetComponentsInChildren<Component>(true);
+            for (int i = 0; i < comps.Length; i++)
+            {
+                Component c = comps[i];
+                if (c == null || c == instance.transform) continue;
+
+                List<string> paths = new List<string>();
+                SerializedObject so = new SerializedObject(c);
+                SerializedProperty p = so.GetIterator();
+                bool enter = true;
+                while (p.Next(enter))
+                {
+                    enter = true;
+                    if (p.propertyType == SerializedPropertyType.Generic) continue;
+                    if (p.prefabOverride) paths.Add(p.propertyPath);
+                }
+                for (int k = 0; k < paths.Count; k++)
+                {
+                    SerializedObject fresh = new SerializedObject(c);
+                    SerializedProperty prop = fresh.FindProperty(paths[k]);
+                    if (prop != null && prop.prefabOverride)
+                    {
+                        PrefabUtility.RevertPropertyOverride(prop, InteractionMode.AutomatedAction);
+                    }
+                }
+            }
+        }
+
+        private static Vector3 ParseVector3(string text, string specPath, string where)
+        {
+            string[] parts = (text ?? "").Split(',');
+            float x, y, z;
+            if (parts.Length != 3 ||
+                !float.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out x) ||
+                !float.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out y) ||
+                !float.TryParse(parts[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out z))
+            {
+                throw Fail(specPath, where + ": a position must be \"x,y,z\", got \"" + text + "\"");
+            }
+            return new Vector3(x, y, z);
+        }
+
+        private static void ApplyInstanceChange(GameObject instance, SpecInstance n, SpecInstanceChange c,
+            Dictionary<string, Sprite> sprites, string specPath)
+        {
+            string objPath = c.@object ?? "";
+            string where = n.name + " change " + c.kind + " on \"" + objPath + "\"";
+            GameObject target = instance;
+            if (objPath.Length > 0)
+            {
+                Transform found = instance.transform.Find(objPath);
+                if (found == null) throw Fail(specPath, where + ": no object " + objPath + " inside the inner prefab");
+                target = found.gameObject;
+            }
+            string value = c.value ?? "";
+
+            Component comp;
+            SerializedObject so;
+            SerializedProperty prop;
+            switch (c.kind)
+            {
+                case "position":
+                {
+                    Vector3 pos = ParseVector3(value, specPath, where);
+                    comp = target.transform;
+                    so = new SerializedObject(comp);
+                    prop = so.FindProperty("m_LocalPosition");
+                    if (prop == null) throw Fail(specPath, where + ": the object has no local position");
+                    if (prop.vector3Value != pos) prop.vector3Value = pos;
+                    break;
+                }
+                case "sprite":
+                {
+                    Sprite sprite;
+                    if (!sprites.TryGetValue(value, out sprite))
+                    {
+                        throw Fail(specPath, where + ": unknown sprite key " + value);
+                    }
+                    comp = target.GetComponent<SpriteRenderer>();
+                    if (comp == null) throw Fail(specPath, where + ": the object has no SpriteRenderer");
+                    so = new SerializedObject(comp);
+                    prop = so.FindProperty("m_Sprite");
+                    if (prop == null) throw Fail(specPath, where + ": no sprite field");
+                    if (prop.objectReferenceValue != sprite) prop.objectReferenceValue = sprite;
+                    break;
+                }
+                case "color":
+                {
+                    Color color = ParseColor(value, specPath, where);
+                    comp = target.GetComponent<SpriteRenderer>();
+                    string colorField = "m_Color";
+                    if (comp == null)
+                    {
+                        comp = target.GetComponent<TMPro.TMP_Text>();
+                        colorField = "m_fontColor";
+                    }
+                    if (comp == null)
+                    {
+                        comp = target.GetComponent<TextMesh>();
+                        colorField = "m_Color";
+                    }
+                    if (comp == null) throw Fail(specPath, where + ": the object has no sprite or text to color");
+                    so = new SerializedObject(comp);
+                    prop = so.FindProperty(colorField);
+                    if (prop == null) throw Fail(specPath, where + ": no color field " + colorField);
+                    if (prop.colorValue != color) prop.colorValue = color;
+                    break;
+                }
+                case "text":
+                {
+                    if (!string.IsNullOrEmpty(c.component))
+                    {
+                        Type type = FindComponentType(c.component);
+                        if (type == null) throw Fail(specPath, where + ": unknown component " + c.component);
+                        comp = target.GetComponent(type);
+                    }
+                    else
+                    {
+                        comp = target.GetComponent<TMPro.TMP_Text>();
+                        if (comp == null) comp = target.GetComponent<TextMesh>();
+                    }
+                    if (comp == null) throw Fail(specPath, where + ": the object has no text component");
+                    so = new SerializedObject(comp);
+                    prop = so.FindProperty("m_text");
+                    if (prop == null) prop = so.FindProperty("m_Text");
+                    if (prop == null || prop.propertyType != SerializedPropertyType.String)
+                    {
+                        throw Fail(specPath, where + ": " + comp.GetType().Name + " has no text field");
+                    }
+                    if (prop.stringValue != value) prop.stringValue = value;
+                    break;
+                }
+                default:
+                {
+                    Type type = FindComponentType(c.component);
+                    if (type == null) throw Fail(specPath, where + ": unknown component " + c.component);
+                    comp = target.GetComponent(type);
+                    if (comp == null) throw Fail(specPath, where + ": the object has no " + c.component);
+                    so = new SerializedObject(comp);
+                    prop = so.FindProperty(c.field);
+                    if (prop == null) throw Fail(specPath, where + ": " + c.component + " has no field " + c.field);
+                    SetPlainValue(prop, value, specPath, where);
+                    break;
+                }
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+            PrefabUtility.RecordPrefabInstancePropertyModifications(comp);
+        }
+
+        // Sets a plain value (number, flag, text, enum, color, Vector3) only when it differs.
+        private static void SetPlainValue(SerializedProperty prop, string value, string specPath, string where)
+        {
+            switch (prop.propertyType)
+            {
+                case SerializedPropertyType.Integer:
+                {
+                    long l;
+                    if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out l))
+                    {
+                        throw Fail(specPath, where + ": not a whole number: " + value);
+                    }
+                    if (prop.longValue != l) prop.longValue = l;
+                    return;
+                }
+                case SerializedPropertyType.Float:
+                {
+                    float f;
+                    if (!float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out f))
+                    {
+                        throw Fail(specPath, where + ": not a number: " + value);
+                    }
+                    if (prop.floatValue != f) prop.floatValue = f;
+                    return;
+                }
+                case SerializedPropertyType.Boolean:
+                {
+                    if (value != "true" && value != "false")
+                    {
+                        throw Fail(specPath, where + ": a flag must be true or false: " + value);
+                    }
+                    bool b = value == "true";
+                    if (prop.boolValue != b) prop.boolValue = b;
+                    return;
+                }
+                case SerializedPropertyType.String:
+                    if (prop.stringValue != value) prop.stringValue = value;
+                    return;
+                case SerializedPropertyType.Enum:
+                {
+                    int index = Array.IndexOf(prop.enumNames, value);
+                    if (index < 0) throw Fail(specPath, where + ": unknown enum name " + value);
+                    if (prop.enumValueIndex != index) prop.enumValueIndex = index;
+                    return;
+                }
+                case SerializedPropertyType.Color:
+                {
+                    Color color = ParseColor(value, specPath, where);
+                    if (prop.colorValue != color) prop.colorValue = color;
+                    return;
+                }
+                case SerializedPropertyType.Vector3:
+                {
+                    Vector3 v = ParseVector3(value, specPath, where);
+                    if (prop.vector3Value != v) prop.vector3Value = v;
+                    return;
+                }
+                default:
+                    throw Fail(specPath, where + ": a field of type " + prop.propertyType + " is not supported");
+            }
+        }
+
         // Places a real prefab instance (not a copy) of the inner prefab under the parent.
-        private static GameObject MakeInstance(SpecInstance n, Transform parent, string specPath)
+        private static GameObject MakeInstance(SpecInstance n, Transform parent, Dictionary<string, Sprite> sprites,
+            string specPath)
         {
             string innerPath = NormalizeAssetPath(n.prefab);
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(innerPath);
@@ -1378,6 +1704,7 @@ namespace GoodEnoughRepairs.EditorTools
             if (go == null) throw Fail(specPath, n.name + ": the prefab could not be placed: " + innerPath);
             go.name = n.name;
             ApplyInstanceState(go, n);
+            ApplyInstanceChanges(go, n, sprites, specPath);
             return go;
         }
 
@@ -1770,7 +2097,7 @@ namespace GoodEnoughRepairs.EditorTools
                             }
                             parent = p.transform;
                         }
-                        map[n.name] = MakeInstance(n, parent, specPath);
+                        map[n.name] = MakeInstance(n, parent, sprites, specPath);
                     }
                 }
 
@@ -2039,12 +2366,13 @@ namespace GoodEnoughRepairs.EditorTools
                     GameObject go;
                     if (existing == null)
                     {
-                        go = MakeInstance(n, parent, specPath);
+                        go = MakeInstance(n, parent, sprites, specPath);
                     }
                     else
                     {
                         go = existing.gameObject;
                         ApplyInstanceState(go, n);
+                        ApplyInstanceChanges(go, n, sprites, specPath);
                     }
                     map[n.name] = go;
 
