@@ -199,11 +199,15 @@
  *                                  a color (same rules as "color") or "x,y,z"
  *                                  for a Vector3 field. A field that points at
  *                                  another object or asset is not supported.
- *                      The spec is the only source of truth: every override
- *                      inside the instance that the spec does not list is
- *                      reverted on build (the instance's own name, position,
- *                      scale and active state are kept). Removing an entry
- *                      reverts that value to the inner prefab's. The same object,
+ *                      The spec is the only source of truth for the values on
+ *                      the components inside the instance: every overridden
+ *                      component value inside the instance that the spec does
+ *                      not list is reverted on build (the instance's own name,
+ *                      position, scale and active state are kept). Objects or
+ *                      components added to or removed from the instance, and the
+ *                      inner objects' own active state or name, are not touched.
+ *                      Removing an entry reverts that value to the inner
+ *                      prefab's. The same object,
  *                      kind, component and field twice stops the build. An
  *                      unknown object, component, field, sprite key, color or
  *                      number stops the build.
@@ -1463,8 +1467,9 @@ namespace GoodEnoughRepairs.EditorTools
         // ---- instance changes (overrides inside an instance)
 
         // Brings the overrides inside an instance in line with the spec: every
-        // override below the instance root is reverted, then the listed changes are
-        // set again. The instance root's own transform and active state are not touched.
+        // overridden component value below the instance root is reverted, then the
+        // listed changes are set again. The instance root's own transform and active
+        // state are not touched.
         private static void ApplyInstanceChanges(GameObject instance, SpecInstance n,
             Dictionary<string, Sprite> sprites, string specPath)
         {
