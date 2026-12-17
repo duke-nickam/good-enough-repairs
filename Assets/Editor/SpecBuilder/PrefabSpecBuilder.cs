@@ -172,7 +172,9 @@
  *       changes[]      optional. Changes to objects inside the inner prefab, made
  *                      as real prefab instance overrides: a value the instance
  *                      does not change follows the inner prefab, a value it
- *                      changes stays when the inner prefab changes. Each entry:
+ *                      changes stays when the inner prefab changes. A color or a
+ *                      position is overridden in every part (r, g, b, a or x, y,
+ *                      z), so none of its parts follows the inner prefab. Each entry:
  *           object     name path of the object inside the inner prefab, for
  *                      example "Child/Label". Empty means the inner root.
  *           kind       "text", "sprite", "color", "position" or "field"
@@ -1506,6 +1508,50 @@ namespace GoodEnoughRepairs.EditorTools
             }
         }
 
+        // A color or a vector is saved by Unity as one override per part (r, g, b, a
+        // or x, y, z), and only for the parts whose value changed. A part left out
+        // would follow the inner prefab, so a changed color would mix with the inner
+        // color later. This makes every part an override: each part is set to a
+        // different value and back to its own value through SerializedObject, so
+        // Unity records it. The final value is unchanged. The prefab instance's
+        // other modifications are not read or rewritten.
+        private static void EnsureLeafOverrides(Component comp, string propPath)
+        {
+            SerializedObject so = new SerializedObject(comp);
+            SerializedProperty prop = so.FindProperty(propPath);
+            if (prop == null) return;
+            if (prop.propertyType != SerializedPropertyType.Color &&
+                prop.propertyType != SerializedPropertyType.Vector3) return;
+
+            List<string> leafPaths = new List<string>();
+            SerializedProperty end = prop.GetEndProperty();
+            SerializedProperty leaf = prop.Copy();
+            bool enter = true;
+            while (leaf.Next(enter) && !SerializedProperty.EqualContents(leaf, end))
+            {
+                enter = true;
+                if (leaf.propertyType == SerializedPropertyType.Float) leafPaths.Add(leaf.propertyPath);
+            }
+
+            for (int i = 0; i < leafPaths.Count; i++)
+            {
+                SerializedObject first = new SerializedObject(comp);
+                SerializedProperty a = first.FindProperty(leafPaths[i]);
+                if (a == null) continue;
+                float value = a.floatValue;
+                a.floatValue = value + 1f;
+                first.ApplyModifiedPropertiesWithoutUndo();
+                PrefabUtility.RecordPrefabInstancePropertyModifications(comp);
+
+                SerializedObject second = new SerializedObject(comp);
+                SerializedProperty b = second.FindProperty(leafPaths[i]);
+                if (b == null) continue;
+                b.floatValue = value;
+                second.ApplyModifiedPropertiesWithoutUndo();
+                PrefabUtility.RecordPrefabInstancePropertyModifications(comp);
+            }
+        }
+
         private static Vector3 ParseVector3(string text, string specPath, string where)
         {
             string[] parts = (text ?? "").Split(',');
@@ -1623,8 +1669,10 @@ namespace GoodEnoughRepairs.EditorTools
                     break;
                 }
             }
+            string propPath = prop.propertyPath;
             so.ApplyModifiedPropertiesWithoutUndo();
             PrefabUtility.RecordPrefabInstancePropertyModifications(comp);
+            EnsureLeafOverrides(comp, propPath);
         }
 
         // Sets a plain value (number, flag, text, enum, color, Vector3) only when it differs.
