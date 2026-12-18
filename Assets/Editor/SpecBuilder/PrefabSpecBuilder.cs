@@ -620,8 +620,9 @@ namespace GoodEnoughRepairs.EditorTools
         /// Gives the order to build the given spec files in. The files are first
         /// sorted by path (ordinal). Then each spec in turn is visited: the specs
         /// that make the prefabs it depends on (link targetPrefab, instance
-        /// prefab and the base prefab of a variant) are visited first, then the spec itself, and each spec is added
-        /// once. A spec with no dependency on another spec's prefab keeps its path
+        /// prefab and the base prefab of a variant) are visited first, then the
+        /// spec itself, and each spec is added once. A spec with no dependency
+        /// on another spec's prefab keeps its path
         /// position. Throws InvalidOperationException on a loop (the message lists
         /// it, for example "a.spec.json -> b.spec.json -> a.spec.json") and when
         /// two specs make the same prefab. A dependency on a prefab no spec makes is
