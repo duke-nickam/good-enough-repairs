@@ -28,7 +28,21 @@
  *   the ships), because StationView moves the ships at runtime; names that
  *   appear twice among the objects (or among the instances) of one prefab.
  *   Everything inside a prefab instance: those objects belong to the inner
- *   prefab's own spec and are never written into the outer spec.
+ *   prefab's own spec and are never written into the outer spec as objects.
+ * MOVED OBJECTS INSIDE A VARIANT OR A CHANGED INSTANCE
+ *   A spec with "basePrefab" (a variant), and each instance that has a "changes"
+ *   array, keep a moved object as a "position" change:
+ *     the object is found by its name path under the variant root or the instance
+ *     (names that repeat among siblings are skipped);
+ *     it counts as moved when its x or y differs from the position the spec gives
+ *     it (its position change, or else the base or inner prefab's value);
+ *     a moved object with a position change gets that value updated (z is kept);
+ *     a moved object without one gets one added;
+ *     an object moved back to the base's value loses its position change.
+ *   Nothing else is written: text, sprite, color and field changes stay as they
+ *   are, and a value only the base or inner prefab holds is never copied into the
+ *   spec. An object that was not moved changes no text, even when its position
+ *   change equals the base's.
  * Every change is listed in the Console, one line per value.
  */
 
@@ -115,6 +129,12 @@ namespace GoodEnoughRepairs.EditorTools
 
             text = SaveEntries(text, "objects", objects, objectsTwice, true, file, changes);
             text = SaveEntries(text, "instances", inner, innerTwice, false, file, changes);
+            text = SaveInstanceChanges(text, inner, innerTwice, file, changes);
+            string variantBase = StringValue(text, "basePrefab");
+            if (!string.IsNullOrEmpty(variantBase))
+            {
+                text = SaveChangePositions(text, source.transform, variantBase.Replace('\\', '/'), file, changes);
+            }
 
             // Scene placement by world values (not the ships' screen rectangles).
             int sceneAt = text.IndexOf("\"scene\"", StringComparison.Ordinal);
@@ -182,6 +202,196 @@ namespace GoodEnoughRepairs.EditorTools
                 if (obj != before) text = text.Substring(0, open) + obj + text.Substring(close + 1);
             }
             return text;
+        }
+
+        // For each instance that has a "changes" array: keeps its moved inner objects as position changes.
+        private static string SaveInstanceChanges(string text, Dictionary<string, Transform> byName,
+            HashSet<string> twice, string file, List<string> changes)
+        {
+            string key = "\"instances\"";
+            int arrayAt = text.IndexOf(key, StringComparison.Ordinal);
+            int arrayEnd = arrayAt < 0 ? -1 : ArrayEnd(text, text.IndexOf('[', arrayAt));
+            if (arrayAt < 0 || arrayEnd <= arrayAt) return text;
+
+            var names = new List<string>();
+            foreach (Match m in Regex.Matches(text.Substring(arrayAt, arrayEnd - arrayAt),
+                         "\"name\"\\s*:\\s*\"([^\"]+)\""))
+            {
+                names.Add(m.Groups[1].Value);
+            }
+            foreach (string name in names)
+            {
+                if (twice.Contains(name) || !byName.TryGetValue(name, out Transform t)) continue;
+                // Found again each time: an earlier edit moves the text after it.
+                arrayAt = text.IndexOf(key, StringComparison.Ordinal);
+                arrayEnd = ArrayEnd(text, text.IndexOf('[', arrayAt));
+                if (arrayEnd <= arrayAt) continue;
+                Match at = new Regex("\"name\"\\s*:\\s*\"" + Regex.Escape(name) + "\"")
+                    .Match(text, arrayAt, arrayEnd - arrayAt);
+                if (!at.Success) continue;
+                int open = text.LastIndexOf('{', at.Index);
+                int close = ObjectEnd(text, open);
+                if (open < 0 || close < 0) continue;
+                string obj = text.Substring(open, close - open + 1);
+                if (!Regex.IsMatch(obj, "\"changes\"\\s*:\\s*\\[")) continue;
+                string innerPrefab = StringValue(obj, "prefab");
+                if (string.IsNullOrEmpty(innerPrefab)) continue;
+                string updated = SaveChangePositions(obj, t, innerPrefab.Replace('\\', '/'), file + " " + name, changes);
+                if (updated != obj) text = text.Substring(0, open) + updated + text.Substring(close + 1);
+            }
+            return text;
+        }
+
+        // Compares every object under target (by name path) with the position the spec gives it and
+        // writes moved ones as position changes in the JSON object text "container". The base value comes
+        // from the base (or inner) prefab asset, never from the live object's own overrides.
+        private static string SaveChangePositions(string container, Transform target, string basePath,
+            string label, List<string> changes)
+        {
+            GameObject baseAsset = AssetDatabase.LoadAssetAtPath<GameObject>(basePath);
+            if (baseAsset == null) return container;
+            var live = new List<KeyValuePair<string, Transform>>();
+            WalkPaths(target, "", live);
+            foreach (KeyValuePair<string, Transform> pair in live)
+            {
+                Transform baseT = baseAsset.transform.Find(pair.Key);
+                if (baseT == null) continue;
+                container = SavePosition(container, pair.Key, pair.Value.localPosition, baseT.localPosition,
+                    label, changes);
+            }
+            return container;
+        }
+
+        // Every descendant with its name path. Children whose name repeats among their siblings are skipped.
+        private static void WalkPaths(Transform parent, string prefix, List<KeyValuePair<string, Transform>> found)
+        {
+            var count = new Dictionary<string, int>();
+            for (int i = 0; i < parent.childCount; i++)
+            {
+                string n = parent.GetChild(i).name;
+                count[n] = count.TryGetValue(n, out int c) ? c + 1 : 1;
+            }
+            for (int i = 0; i < parent.childCount; i++)
+            {
+                Transform child = parent.GetChild(i);
+                if (count[child.name] > 1) continue;
+                string path = prefix.Length == 0 ? child.name : prefix + "/" + child.name;
+                found.Add(new KeyValuePair<string, Transform>(path, child));
+                WalkPaths(child, path, found);
+            }
+        }
+
+        private static string SavePosition(string text, string path, Vector3 live, Vector3 baseValue,
+            string label, List<string> changes)
+        {
+            Match head = Regex.Match(text, "\"changes\"\\s*:\\s*\\[");
+            int arrayOpen = head.Success ? head.Index + head.Length - 1 : -1;
+            int arrayClose = arrayOpen < 0 ? -1 : ArrayEnd(text, arrayOpen);
+            if (head.Success && arrayClose < 0) return text;
+
+            int entryOpen = -1;
+            int entryClose = -1;
+            string entry = null;
+            if (head.Success)
+            {
+                int i = arrayOpen + 1;
+                while (i < arrayClose)
+                {
+                    int o = text.IndexOf('{', i, arrayClose - i);
+                    if (o < 0) break;
+                    int c = ObjectEnd(text, o);
+                    if (c < 0 || c > arrayClose) break;
+                    string e = text.Substring(o, c - o + 1);
+                    if (StringValue(e, "kind") == "position" && StringValue(e, "object") == path)
+                    {
+                        entryOpen = o;
+                        entryClose = c;
+                        entry = e;
+                        break;
+                    }
+                    i = c + 1;
+                }
+            }
+
+            string where = label + " " + path + " position";
+            bool sameAsBase = Mathf.Abs(live.x - baseValue.x) <= Tolerance && Mathf.Abs(live.y - baseValue.y) <= Tolerance;
+            if (entry == null)
+            {
+                if (sameAsBase) return text;
+                string value = Format(live.x) + "," + Format(live.y) + "," + Format(live.z);
+                changes.Add(where + ": (base) -> " + value);
+                string add = "{\"object\": \"" + path.Replace("\\", "\\\\").Replace("\"", "\\\"") +
+                             "\", \"kind\": \"position\", \"value\": \"" + value + "\"}";
+                return AddChangeEntry(text, arrayOpen, arrayClose, add);
+            }
+
+            Match vm = Regex.Match(entry, "\"value\"\\s*:\\s*\"([^\"]*)\"");
+            if (!vm.Success || !TryParseVector(vm.Groups[1].Value, out Vector3 spec)) return text;
+            bool moved = Mathf.Abs(live.x - spec.x) > Tolerance || Mathf.Abs(live.y - spec.y) > Tolerance;
+            if (!moved) return text;
+
+            if (sameAsBase && Mathf.Abs(spec.z - baseValue.z) <= Tolerance)
+            {
+                changes.Add(where + ": " + vm.Groups[1].Value + " -> (base)");
+                int start = entryOpen;
+                int end = entryClose + 1;
+                int p = start - 1;
+                while (p > arrayOpen && char.IsWhiteSpace(text[p])) p--;
+                if (p > arrayOpen && text[p] == ',')
+                {
+                    start = p;
+                }
+                else
+                {
+                    int q = end;
+                    while (q < arrayClose && char.IsWhiteSpace(text[q])) q++;
+                    if (q < arrayClose && text[q] == ',')
+                    {
+                        q++;
+                        while (q < arrayClose && char.IsWhiteSpace(text[q])) q++;
+                        end = q;
+                    }
+                }
+                return text.Remove(start, end - start);
+            }
+
+            string newValue = Format(live.x) + "," + Format(live.y) + "," + Format(spec.z);
+            changes.Add(where + ": " + vm.Groups[1].Value + " -> " + newValue);
+            int valueAt = entryOpen + vm.Groups[1].Index;
+            return text.Substring(0, valueAt) + newValue + text.Substring(valueAt + vm.Groups[1].Length);
+        }
+
+        private static bool TryParseVector(string value, out Vector3 v)
+        {
+            v = Vector3.zero;
+            string[] parts = value.Split(',');
+            if (parts.Length != 3) return false;
+            float x, y, z;
+            if (!float.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out x) ||
+                !float.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out y) ||
+                !float.TryParse(parts[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out z))
+            {
+                return false;
+            }
+            v = new Vector3(x, y, z);
+            return true;
+        }
+
+        // Adds one entry at the end of the "changes" array, or adds the array when the object has none.
+        private static string AddChangeEntry(string text, int arrayOpen, int arrayClose, string entry)
+        {
+            if (arrayOpen >= 0)
+            {
+                int last = arrayClose - 1;
+                while (last > arrayOpen && char.IsWhiteSpace(text[last])) last--;
+                string sep = last == arrayOpen ? "" : ", ";
+                return text.Substring(0, last + 1) + sep + entry + text.Substring(last + 1);
+            }
+            int end = text.LastIndexOf('}');
+            int l = end - 1;
+            while (l > 0 && char.IsWhiteSpace(text[l])) l--;
+            string s = text[l] == '{' ? " " : ", ";
+            return text.Substring(0, l + 1) + s + "\"changes\": [" + entry + "] " + text.Substring(end);
         }
 
         // Outermost instances of the prefab in the open scenes.
