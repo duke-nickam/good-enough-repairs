@@ -387,6 +387,8 @@ namespace GoodEnoughRepairs.EditorTools
                 string sep = last == arrayOpen ? "" : ", ";
                 return text.Substring(0, last + 1) + sep + entry + text.Substring(last + 1);
             }
+            // No "changes" array yet: append one to the outermost object of the given
+            // text. This assumes the text is a whole spec (a variant) or a whole single object.
             int end = text.LastIndexOf('}');
             int l = end - 1;
             while (l > 0 && char.IsWhiteSpace(text[l])) l--;

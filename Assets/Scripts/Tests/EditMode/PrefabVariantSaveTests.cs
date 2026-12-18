@@ -24,6 +24,7 @@ namespace GoodEnoughRepairs.Tests
         private const string OuterPath = Folder + "/Outer.prefab";
 
         private string specDir;
+        private GameObject placed;
 
         [SetUp]
         public void SetUp()
@@ -36,6 +37,8 @@ namespace GoodEnoughRepairs.Tests
         [TearDown]
         public void TearDown()
         {
+            if (placed != null) UnityEngine.Object.DestroyImmediate(placed);
+            placed = null;
             CleanFolder();
             if (specDir != null && Directory.Exists(specDir)) Directory.Delete(specDir, true);
         }
@@ -173,6 +176,29 @@ namespace GoodEnoughRepairs.Tests
             Assert.IsTrue(spec.objects == null || spec.objects.Length == 0, "no object is copied from the base");
             StringAssert.DoesNotContain("Fixed", text, "a value only the base holds is not copied");
             Assert.AreEqual(baseBefore, File.ReadAllText(baseSpec), "the base spec is not touched");
+        }
+
+        [Test]
+        public void MoveInVariantPlacedInAnOpenScene_IsWrittenAsPositionChange()
+        {
+            string variantSpec;
+            BuildVariant(out variantSpec);
+
+            // Placed in the scene that is open (no new scene), removed again in TearDown.
+            GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(VariantPath);
+            Assert.IsNotNull(asset);
+            placed = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            Assert.IsNotNull(placed, "the variant could not be placed in the open scene");
+            Move(placed.transform.Find("Still"), new Vector3(9f, -4f, 0f));
+
+            List<string> changes = SpecLayoutSaver.SaveLayout(specDir);
+
+            string text = File.ReadAllText(variantSpec);
+            string report = "changes: [" + string.Join(" | ", changes) + "] spec: " + text;
+            Assert.IsNotEmpty(changes, report);
+            Assert.AreEqual("9,-4,0", PositionValue(text, "Still"), report);
+            Assert.AreEqual(BasePath, JsonUtility.FromJson<PrefabSpec>(text).basePrefab, report);
+            StringAssert.Contains("\"value\":\"Hello\"", text, report);
         }
 
         [Test]
