@@ -12,9 +12,11 @@ namespace GoodEnoughRepairs.Tests
     /// <summary>
     /// Tests of Save layout to specs for a variant spec (basePrefab + changes) and for an
     /// instance that has changes. Test prefabs are made in a test folder under Assets and
-    /// the specs in a temp folder; both are removed afterwards. The hand move is made on
-    /// the prefab asset (the saver reads it when the open scenes hold no single instance).
-    /// No game spec, prefab or scene is used.
+    /// the specs in a temp folder; both are removed afterwards. Most tests make the hand
+    /// move on the prefab asset (the saver reads the asset when the open scenes hold no
+    /// single instance of it). One test places the variant in the open scene and moves an
+    /// object there, as the designer does in Main.unity; the placed object is destroyed
+    /// afterwards. No game spec, prefab or scene is used.
     /// </summary>
     public sealed class PrefabVariantSaveTests
     {
