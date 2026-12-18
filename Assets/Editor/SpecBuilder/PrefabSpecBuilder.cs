@@ -108,8 +108,8 @@
  *   - A change removed from the spec gives that value back to the base.
  *   - A prefab that already exists at prefabPath must be a variant of the same
  *     base, or the build stops and the file is not touched.
- *   - A rebuild with an unchanged spec writes nothing: the variant's overrides are
- *     compared with the ones the spec gives.
+ *   - A rebuild with an unchanged spec writes nothing: the saved variant is patched
+ *     and compared before and after, and it is saved only when something changed.
  *   - "scene" works as for any spec.
  *
  * COMPONENT RULES (GENERIC)
@@ -672,7 +672,8 @@ namespace GoodEnoughRepairs.EditorTools
             return result;
         }
 
-        // The prefab files a spec needs before it can be built: link targets and instances.
+        // The prefab files a spec needs before it can be built: link targets, instances and
+        // the base prefab of a variant.
         private static List<string> DependencyPrefabs(PrefabSpec spec)
         {
             List<string> result = new List<string>();
@@ -2239,12 +2240,15 @@ namespace GoodEnoughRepairs.EditorTools
             ValidateChanges(shape, specPath);
         }
 
-        // Makes the prefab as a variant of its base. A fresh instance of the base gets
-        // the spec's changes (the same override method as for instance changes: each
-        // value is pinned as an override, so it stays when the base changes). Without
-        // a prefab at the path, the instance is saved as a variant. With one, its
-        // overrides are compared with the fresh ones and it is written only when they
-        // differ. Saving over the path keeps the asset's GUID, so links to it stay.
+        // Makes the prefab as a variant of its base. The spec's changes are set with the
+        // same override method as for instance changes: each value is pinned as an
+        // override, so it stays when the base changes. Without a prefab at the path, a
+        // fresh instance of the base gets the changes and is saved as a variant. With
+        // one, the saved variant is opened with LoadPrefabContents and patched. Its
+        // Signature plus overrides text is compared before and after the patch, and it
+        // is saved only when that differs. (A fresh instance's overrides read differently
+        // from a saved variant's, so they cannot be compared with each other.) Saving
+        // over the path keeps the asset's GUID, so links to it stay.
         // Returns true when the file was written.
         private static bool BuildVariant(PrefabSpec spec, Dictionary<string, Sprite> sprites, string specPath)
         {
