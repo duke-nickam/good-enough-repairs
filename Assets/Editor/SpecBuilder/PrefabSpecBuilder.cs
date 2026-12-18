@@ -30,7 +30,11 @@
  * BUILD ORDER (BuildAll)
  *   Specs are taken in path order. Before a spec is built, the specs that make
  *   the prefab files it depends on are built first: the prefabs its links point
- *   at (targetPrefab) and the prefabs it places as instances (instances[].prefab).
+ *   at (targetPrefab), the prefabs it places as instances (instances[].prefab)
+ *   and the base prefab of a variant (basePrefab). A base is always built before
+ *   its variants, also when the variant's spec path sorts first. A loop through
+ *   basePrefab stops the build like any other loop, and a base that no spec makes
+ *   and whose file is missing stops the build with a message that names the spec.
  *   Each spec is built once. A spec with no such dependency keeps its path
  *   position. The order is found by OrderSpecFiles: a depth-first walk over the
  *   specs in path order, where every spec first walks the makers of the prefabs
@@ -88,6 +92,26 @@
  *     differ. A missing instance is added. An instance the spec no longer lists
  *     is removed alone. The scene file must exist (the builder never creates scenes).
  *
+ * PREFAB VARIANTS (basePrefab)
+ *   A spec with "basePrefab" makes its prefab as a real Unity prefab variant of
+ *   that prefab. The variant keeps the link to its base: a change to the base
+ *   shows in the variant wherever the variant did not change that value. The
+ *   variant's own values are saved as overrides (also a value equal to the
+ *   base's), so they stay when the base changes.
+ *   - "changes" lists the variant's own changes, in the same format as
+ *     instances[].changes (kind text, sprite, color, position or field). The
+ *     object is a name path inside the base; empty means the base's root. The
+ *     root's position is not changed. "sprites" holds the sprite keys they use.
+ *   - root.name is the name of the variant's root.
+ *   - A variant spec has no objects, instances or links: they are not supported.
+ *     "changes" without "basePrefab" stops the build.
+ *   - A change removed from the spec gives that value back to the base.
+ *   - A prefab that already exists at prefabPath must be a variant of the same
+ *     base, or the build stops and the file is not touched.
+ *   - A rebuild with an unchanged spec writes nothing: the variant's overrides are
+ *     compared with the ones the spec gives.
+ *   - "scene" works as for any spec.
+ *
  * COMPONENT RULES (GENERIC)
  *   - A component named in "components" is found by its type name in the
  *     project's assemblies: a type in the project's namespace
@@ -120,6 +144,8 @@
  *
  * SPEC FIELDS
  *   prefabPath    (required) where the prefab is written, ending in ".prefab"
+ *   basePrefab    optional: the prefab this one is a variant of (see PREFAB VARIANTS)
+ *   changes[]     with basePrefab: the variant's own changes (see PREFAB VARIANTS)
  *   sprites[]     sprite files used by the objects (and by instance changes):
  *       key            name the objects use to point at it (required)
  *       path           PNG path under Assets/ (required). A missing file gets a
@@ -490,6 +516,8 @@ namespace GoodEnoughRepairs.EditorTools
         public SpecObject[] objects;
         public SpecInstance[] instances;
         public SpecLink[] links;
+        public string basePrefab;
+        public SpecInstanceChange[] changes;
         public SpecScene scene;
     }
 
@@ -649,6 +677,7 @@ namespace GoodEnoughRepairs.EditorTools
         {
             List<string> result = new List<string>();
             if (spec == null) return result;
+            if (!string.IsNullOrEmpty(spec.basePrefab)) result.Add(NormalizeAssetPath(spec.basePrefab));
             if (spec.links != null)
             {
                 for (int k = 0; k < spec.links.Length; k++)
@@ -744,7 +773,12 @@ namespace GoodEnoughRepairs.EditorTools
 
             bool exists = File.Exists(spec.prefabPath) &&
                 AssetDatabase.LoadAssetAtPath<GameObject>(spec.prefabPath) != null;
-            if (!exists)
+            bool isVariant = !string.IsNullOrEmpty(spec.basePrefab);
+            if (isVariant)
+            {
+                if (BuildVariant(spec, sprites, specPath)) changed = true;
+            }
+            else if (!exists)
             {
                 GameObject root = MakePrefabContent(spec, sprites, specPath);
                 try
@@ -1080,6 +1114,7 @@ namespace GoodEnoughRepairs.EditorTools
             if (spec.root == null || string.IsNullOrEmpty(spec.root.name)) throw Fail(specPath, "root.name is missing");
             ObjectPaths(spec, specPath);
             ValidateChanges(spec, specPath);
+            ValidateVariant(spec, specPath);
 
             HashSet<string> keys = new HashSet<string>();
             if (spec.sprites != null)
@@ -2168,6 +2203,134 @@ namespace GoodEnoughRepairs.EditorTools
                 UnityEngine.Object.DestroyImmediate(root);
                 throw;
             }
+        }
+
+        // The shape of a variant spec: a base that is not the prefab itself, no
+        // objects, instances or links, and changes in the same shape as instance changes.
+        private static void ValidateVariant(PrefabSpec spec, string specPath)
+        {
+            bool hasChanges = spec.changes != null && spec.changes.Length > 0;
+            if (string.IsNullOrEmpty(spec.basePrefab))
+            {
+                if (hasChanges) throw Fail(specPath, "changes needs basePrefab (only a variant has its own changes)");
+                return;
+            }
+            string basePath = NormalizeAssetPath(spec.basePrefab);
+            if (!basePath.EndsWith(".prefab", StringComparison.Ordinal))
+            {
+                throw Fail(specPath, "basePrefab must end with .prefab: " + basePath);
+            }
+            if (basePath == NormalizeAssetPath(spec.prefabPath))
+            {
+                throw Fail(specPath, "basePrefab is the prefab itself: " + basePath);
+            }
+            if ((spec.objects != null && spec.objects.Length > 0) ||
+                (spec.instances != null && spec.instances.Length > 0) ||
+                (spec.links != null && spec.links.Length > 0))
+            {
+                throw Fail(specPath, "a variant spec (basePrefab) cannot have objects, instances or links, only changes");
+            }
+            SpecInstance holder = new SpecInstance();
+            holder.name = spec.root.name;
+            holder.changes = spec.changes;
+            PrefabSpec shape = new PrefabSpec();
+            shape.root = spec.root;
+            shape.instances = new[] { holder };
+            ValidateChanges(shape, specPath);
+        }
+
+        // Makes the prefab as a variant of its base. A fresh instance of the base gets
+        // the spec's changes (the same override method as for instance changes: each
+        // value is pinned as an override, so it stays when the base changes). Without
+        // a prefab at the path, the instance is saved as a variant. With one, its
+        // overrides are compared with the fresh ones and it is written only when they
+        // differ. Saving over the path keeps the asset's GUID, so links to it stay.
+        // Returns true when the file was written.
+        private static bool BuildVariant(PrefabSpec spec, Dictionary<string, Sprite> sprites, string specPath)
+        {
+            string basePath = NormalizeAssetPath(spec.basePrefab);
+            GameObject basePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(basePath);
+            if (basePrefab == null)
+            {
+                throw Fail(specPath, "the base prefab was not found: " + basePath +
+                    " (the spec that makes it must be built first)");
+            }
+
+            GameObject existing = File.Exists(spec.prefabPath)
+                ? AssetDatabase.LoadAssetAtPath<GameObject>(spec.prefabPath) : null;
+            if (existing != null)
+            {
+                GameObject source = PrefabUtility.GetCorrespondingObjectFromSource(existing);
+                if (PrefabUtility.GetPrefabAssetType(existing) != PrefabAssetType.Variant || source == null ||
+                    AssetDatabase.GetAssetPath(source) != basePath)
+                {
+                    throw Fail(specPath, spec.prefabPath + " exists and is not a variant of " + basePath +
+                        ". It was not changed.");
+                }
+            }
+
+            GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(basePrefab);
+            if (instance == null) throw Fail(specPath, "the base prefab could not be placed: " + basePath);
+            try
+            {
+                instance.name = spec.root.name;
+                SpecInstance holder = new SpecInstance();
+                holder.name = spec.root.name;
+                holder.changes = spec.changes;
+                ApplyInstanceChanges(instance, holder, sprites, specPath);
+
+                if (existing != null)
+                {
+                    string wanted = OverridesText(PrefabUtility.GetPropertyModifications(instance));
+                    string have;
+                    GameObject content = PrefabUtility.LoadPrefabContents(spec.prefabPath);
+                    try
+                    {
+                        have = OverridesText(PrefabUtility.GetPropertyModifications(content));
+                    }
+                    finally
+                    {
+                        PrefabUtility.UnloadPrefabContents(content);
+                    }
+                    if (wanted == have)
+                    {
+                        Debug.Log("UNCHANGED: " + spec.prefabPath);
+                        return false;
+                    }
+                }
+                PrefabUtility.SaveAsPrefabAsset(instance, spec.prefabPath);
+                return true;
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(instance);
+            }
+        }
+
+        // The overrides of a prefab instance as sorted text lines, each with the
+        // object's name path inside the base, the property, the value and the asset
+        // it points at. Equal text means the same overrides.
+        private static string OverridesText(PropertyModification[] mods)
+        {
+            List<string> lines = new List<string>();
+            if (mods != null)
+            {
+                for (int i = 0; i < mods.Length; i++)
+                {
+                    PropertyModification m = mods[i];
+                    if (m == null || m.target == null) continue;
+                    string owner = m.target.name;
+                    Component c = m.target as Component;
+                    GameObject g = m.target as GameObject;
+                    if (c != null) owner = PathIn(c.transform, c.transform.root) + "|" + c.GetType().Name;
+                    else if (g != null) owner = PathIn(g.transform, g.transform.root) + "|GameObject";
+                    string reference = m.objectReference == null ? "" :
+                        AssetDatabase.GetAssetPath(m.objectReference) + ":" + m.objectReference.name;
+                    lines.Add(owner + "|" + m.propertyPath + "=" + m.value + "|" + reference);
+                }
+            }
+            lines.Sort(StringComparer.Ordinal);
+            return string.Join("\n", lines.ToArray());
         }
 
         // Opens the existing prefab, patches it to match the spec and saves it back
