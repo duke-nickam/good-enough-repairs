@@ -619,8 +619,8 @@ namespace GoodEnoughRepairs.EditorTools
         /// <summary>
         /// Gives the order to build the given spec files in. The files are first
         /// sorted by path (ordinal). Then each spec in turn is visited: the specs
-        /// that make the prefabs it depends on (link targetPrefab and instance
-        /// prefab) are visited first, then the spec itself, and each spec is added
+        /// that make the prefabs it depends on (link targetPrefab, instance
+        /// prefab and the base prefab of a variant) are visited first, then the spec itself, and each spec is added
         /// once. A spec with no dependency on another spec's prefab keeps its path
         /// position. Throws InvalidOperationException on a loop (the message lists
         /// it, for example "a.spec.json -> b.spec.json -> a.spec.json") and when
@@ -2269,35 +2269,44 @@ namespace GoodEnoughRepairs.EditorTools
                 }
             }
 
+            SpecInstance holder = new SpecInstance();
+            holder.name = spec.root.name;
+            holder.changes = spec.changes;
+
+            if (existing != null)
+            {
+                // Patch the saved variant in place and compare before and after, both
+                // read the same way. Comparing it with a fresh instance's overrides
+                // looked different after a save, so an unchanged spec rewrote the file.
+                GameObject content = PrefabUtility.LoadPrefabContents(spec.prefabPath);
+                try
+                {
+                    string before = Signature(content) + "\n#\n" +
+                        OverridesText(PrefabUtility.GetPropertyModifications(content));
+                    if (content.name != spec.root.name) content.name = spec.root.name;
+                    ApplyInstanceChanges(content, holder, sprites, specPath);
+                    string after = Signature(content) + "\n#\n" +
+                        OverridesText(PrefabUtility.GetPropertyModifications(content));
+                    if (before == after)
+                    {
+                        Debug.Log("UNCHANGED: " + spec.prefabPath);
+                        return false;
+                    }
+                    PrefabUtility.SaveAsPrefabAsset(content, spec.prefabPath);
+                    return true;
+                }
+                finally
+                {
+                    PrefabUtility.UnloadPrefabContents(content);
+                }
+            }
+
             GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(basePrefab);
             if (instance == null) throw Fail(specPath, "the base prefab could not be placed: " + basePath);
             try
             {
                 instance.name = spec.root.name;
-                SpecInstance holder = new SpecInstance();
-                holder.name = spec.root.name;
-                holder.changes = spec.changes;
                 ApplyInstanceChanges(instance, holder, sprites, specPath);
-
-                if (existing != null)
-                {
-                    string wanted = OverridesText(PrefabUtility.GetPropertyModifications(instance));
-                    string have;
-                    GameObject content = PrefabUtility.LoadPrefabContents(spec.prefabPath);
-                    try
-                    {
-                        have = OverridesText(PrefabUtility.GetPropertyModifications(content));
-                    }
-                    finally
-                    {
-                        PrefabUtility.UnloadPrefabContents(content);
-                    }
-                    if (wanted == have)
-                    {
-                        Debug.Log("UNCHANGED: " + spec.prefabPath);
-                        return false;
-                    }
-                }
                 PrefabUtility.SaveAsPrefabAsset(instance, spec.prefabPath);
                 return true;
             }
